@@ -154,7 +154,8 @@ for w in "$OUT"/demo-*.wasm; do
         # is double-clicked, ^Q goes back to the desktop (request 4). Its files are on C: (KOS GEMDOS).
         # AURORA BOOT (the whole raster): its ~3 MB of change masks outgrow the cart's RAM, so they ride on the
         # disk and the cart reads them a container at a time (apps/zig/scenes/aurora_boot/stream.zig).
-        aurora_boot)
+        # ...and PEREGRINE's (cart 169): the same masks, the same file (only the bird and the name differ).
+        aurora_boot|aurora_boot_peregrine)
                    pack "$OUT/demo-$tag.zmd" "$tag" "$w" \
                         --file "AURORA.MSK=apps/zig/assets/screens/aurora_boot/aurora.msk" ;;
         notepad)   pack "$OUT/demo-$tag.zmd" "$tag" "$w" --no-boot ;;

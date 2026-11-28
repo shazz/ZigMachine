@@ -1,7 +1,7 @@
-// AURORA BOOT (cart "aurora_boot", apps/zig/scenes/aurora_boot.zig): the new KESTREL boot screen, baked offline by
-// tools/boot/aurora_bake.py. Boots the cart over the real machine + ROM, runs host frames as the page does (hwClear,
-// frame, every enabled plane rendered) and checks the sequence against the baker's PYTHON REFERENCE
-// (apps/zig/assets/screens/aurora_boot/aurora_ref.json):
+// AURORA BOOT (cart "aurora_boot", apps/zig/scenes/aurora_boot.zig): the KESTREL boot screen, baked offline by
+// tools/boot/aurora_bake.py; with --peregrine cart 169 "aurora_boot_peregrine", PEREGRINE's (aurora_boot_bird.mjs).
+// Boots the cart over the real machine + ROM, runs host frames as the page does (hwClear, frame, every enabled
+// plane rendered) and checks the sequence against the baker's PYTHON REFERENCE (<DIR>/aurora_ref.json):
 //   sky       frame 10: the true-colour plane is the reference sky, byte for byte
 //   aurora    each probed aurora frame j, once fully shown (its second 60 Hz frame): the plane = the reference's
 //             final 565 picture, byte for byte (the cart's change-mask + nibble-code add equals the baker's)
@@ -17,22 +17,19 @@
 //   replay    a key restarts: the sky is back at once, the sample is stopped and started again
 //   raster    the picture is the whole 400x280 raster with the masks read off the cart's disk: the planes' modes,
 //             the FLICK list, the borders lit, the stars in the borders (aurora_boot_raster.mjs)
-//   node apps/harness/aurora_boot_check.mjs [cart.wasm]
-//   node apps/harness/aurora_boot_check.mjs --break   each mutant must be caught by the checks
+//   bird      the bird is this bake's: the other bird's cart in its place is the "otherbird" mutant
+//   node apps/harness/aurora_boot_check.mjs [--peregrine] [cart.wasm]
+//   node apps/harness/aurora_boot_check.mjs [--peregrine] --break   each mutant must be caught by the checks
 // The pins are the baker's own reference file: a re-bake rewrites it, nothing here is hand-copied.
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { cartRam, romRam } from "../../site/js/wasm_hiwater.js";
 import * as hv from "./aurora_boot_raster.mjs";
+import { TAG, CART, OTHER, ref, meta } from "./aurora_boot_bird.mjs";
 
 const PAGES = 128, REG_FB_BASE = 0x44, REG_TC_FADE = 0x0C, FX_SAMPLE = 6, FX_SAMPLE_STOP = 7;
-const TAG = "aurora_boot";
-const DIR = `apps/zig/assets/screens/${TAG}/`;
 const BROKE = process.argv.includes("--break");
-const [cart = `site/carts/demo-${TAG}.wasm`] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-const ref = JSON.parse(await readFile(DIR + "aurora_ref.json", "utf8"));
-const metaSrc = await readFile(DIR + "aurora_meta.zig", "utf8");
-const meta = Object.fromEntries([...metaSrc.matchAll(/pub const (\w+): (?:u32|i32) = (\d+);/g)].map((m) => [m[1], +m[2]]));
+const [cart = CART] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const W = ref.width, H = ref.height; // the whole 400x280 raster
 const STAR_FRAMES = new Set(Object.keys(ref.stars_xy).map((r) => 2 * +r));
 const LAST = (meta.STAR_FRAMES - 1) * 2; // the last cart frame: black, asks to leave
@@ -50,7 +47,7 @@ async function boot(brk) {
         env: { memory, hwVideoBase: machine.hwVideoBase, hwBlit: machine.hwBlit },
     })).instance.exports;
     machine.hwSetRomHigh(romRam(romBytes).high ?? 0);
-    const cartBytes = await readFile(cart);
+    const cartBytes = await readFile(brk === "otherbird" ? OTHER : cart); // the other bird's cart, same film and disk
     const env = { memory, ...rom };
     env.diskReadBlock = await hv.drive(memory, brk);
     for (const k of Object.keys(machine)) if (k.startsWith("hw")) env[k] = machine[k];
@@ -107,7 +104,6 @@ function compose(m, keep) {
     return comp;
 }
 
-const lit = (a) => { let n = 0; for (const v of a) n += v !== 0; return n; };
 const litRgb = (a) => { let n = 0; for (const v of a) n += (v & 0xFFFFFF) !== 0; return n; }; // the composed raster: a black pixel has alpha
 const count = (a, v) => { let n = 0; for (const x of a) n += x === v; return n; };
 
@@ -125,11 +121,10 @@ async function run(brk) {
 // The replay key, mid-sequence: the sky is back at once, the sound restarted.
 async function runReplay() {  // boots its own machine
     const m = await boot();
-    let r;
     for (let f = 0; f < 300; f++) frame(m, f + 1, null);
     m.demo.key(32);
     const after = [];
-    for (let f = 0; f < 3; f++) { r = frame(m, 301 + f, null); after.push({ tcmd5: md5(r.tc), sample: r.sample, stops: r.fx }); }
+    for (let f = 0; f < 3; f++) { const r = frame(m, 301 + f, null); after.push({ tcmd5: md5(r.tc), sample: r.sample, stops: r.fx }); }
     return after;
 }
 
@@ -189,7 +184,7 @@ function sound(shots, need) {
     need(!!e && Math.abs(e.len / e.rate - LAST / 60) < 0.05, `sound: lasts ${e ? (e.len / e.rate).toFixed(3) : "?"} s, the picture ${(LAST / 60).toFixed(3)} s`);
 }
 
-const MUTANTS = ["nofade", "nosound", "slow", "frozen", "stays", "badaurora", "nostars", "nowire", ...hv.MUTANTS];
+const MUTANTS = ["nofade", "nosound", "slow", "frozen", "stays", "badaurora", "nostars", "nowire", "otherbird", ...hv.MUTANTS];
 if (BROKE) {
     let missed = 0;
     for (const b of MUTANTS) {

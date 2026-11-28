@@ -1,11 +1,12 @@
-# Aurora boot (R89)
+# Aurora boot (R89; PEREGRINE's R94)
 
 The KESTREL boot screen, cart 161 `aurora_boot` (`apps/zig/scenes/aurora_boot.zig`): glass plays it at every
 power-on before KOS (`fpga/glass/src/app_splash.zig`, below "On the board: the power-on boot"). Matt's concept
 (24 Nov): a night sky (a real photo), a curtain of aurora light fades in, moves, fades away, while every star of the
 sky flies along a curved path to become a dot on the wireframe of a falcon; the falcon's lines fade in, the name
 Kestrel appears in a script, hold, fade to black, with an 8.5 s pad. KESTREL's falcon HOVERS (wingbeats, head
-still); PEREGRINE's (later board) will STOOP: a settings switch in the lab, not baked (see "What is not done").
+still). PEREGRINE's (the Zynq 7020 board, 28 Nov) STOOPS: cart 169 `aurora_boot_peregrine`, the same film with the
+lab's stooping falcon and the name Peregrine (below, "PEREGRINE").
 
 What ships is the variant Matt called **H** (27 Nov: "aurora h is perfect! make it the kestrel boot"): G2's film
 (26 Nov, "our best shot") baked for the WHOLE 400x280 raster, borders included. The variants it came from are
@@ -204,10 +205,45 @@ Deviations:
   strokes.
 - **Sound** is a 22 kHz 8-bit mono reduction of the 48 kHz stereo master.
 
+## PEREGRINE (cart 169, R94)
+
+Matt, 28 Nov: "for aurora peregrine, exact same settings as our final version, just change the title to Peregrine
+and the 3d kestrel by the peregrine object." Cart 169 `aurora_boot_peregrine` is cart 161's scene
+(`scenes/aurora_boot.zig`, unchanged) built against another `aurora_art` module
+(`assets/screens/aurora_boot/aurora_art_peregrine.zig`): KESTREL's `sky.zx0`, `aurora.idx` and `boot.raw` and the
+same `AURORA.MSK` on its disk, with PEREGRINE's star plane (`peregrine/overlay.bin`), name (`peregrine/word.bin`),
+meta and reference. The disk is `demo-aurora_boot_peregrine.zmd`; on PEREGRINE's card it is installed as
+`CARTS/tests/demo-aurora_boot.zmd` (glass plays that name at power-on, unchanged).
+
+**The bird.** `aurora_bake.py --bird peregrine` sets the lab's `bird` to PEREGRINE and nothing else (Matt's settings
+JSON keeps naming KESTREL): `aurora_falcon.pose` was already the lab's `pose` number for number, both branches. The
+stoop: the falcon starts far (dist 9) and high with its wings tucked (~32 px wide), dives in along the lab's path
+until 0.4 s after the morph ends (dist 2.6), the wings flare open over the dive's last quarter, half-speed half-depth
+wingbeats, yaw 0.15 (KESTREL: dist 2.7, yaw 0.55 + a sway). Stars are assigned to dots on the pose at the morph's end,
+as for KESTREL. Checked over all 255 records: no vertex and no star ever leaves the 400x280 raster (KESTREL's wing tips
+do leave the top at records 37-106, before the wire shows, as they always have). The stars do converge onto the small
+far bird first and then spread as it grows: at least 538 distinct star pixels of 729 (record 151, cart frame 302,
+as the wings flare; KESTREL's least is 642 at record 217), the lab's intent, not a degenerate target; nothing was
+changed. In the mid-dive frames only the stars draw the bird: the wire fades in from the morph's end (~frame 309).
+
+**The name.** "Peregrine" in the same Christmas Shine (`aurora_word.BIRD_NAMES`), the same rule: 0.42 of the wingspan
+at the hold, centred at 0.86 of the height. The flared peregrine's span is wider on screen (less yaw), so the word is
+128 x 44 at (136, 219) against Kestrel's 124 x 48 at (138, 217): it fits, the rule is kept.
+
+**Byte identity.** The default bake is still KESTREL's: re-baked after the change, all eight files of
+`assets/screens/aurora_boot/` are byte-identical to the committed ones (cmp). A PEREGRINE bake writes only its four
+files into `aurora_boot/peregrine/` and REFUSES (`SharedMismatch`) a sky, aurora, offsets or sound that differ from
+`aurora_boot/`'s, so the two carts cannot drift apart. The star plane is 511,559 bytes (KESTREL 657,605).
+
+```
+uv run --with numpy --with pillow python tools/boot/aurora_bake.py --bird peregrine --cache prototypes/boot_screen/aurora_h/light_h.npz
+./build.sh --only aurora_boot_peregrine
+```
+
 ## Keys and flow
 
-Space or R replays (the sky restored, the star plane emptied, the sound stopped and restarted); Esc leaves. K / P
-(KESTREL / PEREGRINE) are a hook: only KESTREL is baked. During the power-on splash glass takes any key as "skip"
+Space or R replays (the sky restored, the star plane emptied, the sound stopped and restarted); Esc leaves. K / P do
+nothing: each bird is its own cart (161, 169), one per board. During the power-on splash glass takes any key as "skip"
 (it never reaches the cart).
 
 ## Re-baking
@@ -223,7 +259,8 @@ The default bake is the boot's, the whole 400x280 raster, into `apps/zig/assets/
 worktree passes the main checkout's with `--font`); a missing font is an error before anything renders, never a
 blank name. `--frames N` renders N aurora frames plus the closing dark one (the tests use 2). Python tests:
 `tools/tests/test_aurora_bake.py` (its end-to-end bake runs only where the font is), `test_aurora_cli.py` (the default bake is the whole raster, `--window` needs `--out`), `test_aurora_direct.py`,
-`test_aurora_g.py` (the masks and the baked star plane, the cart's loops mirrored in Python).
+`test_aurora_g.py` (the masks and the baked star plane, the cart's loops mirrored in Python), `test_aurora_peregrine.py`
+(the stoop stays on the raster and flares, the names, an unknown bird refused, the shared files refused when they differ).
 
 ## Harness
 
@@ -234,12 +271,14 @@ fade-in from black, TC_FADE 0 then 31, black + asks to leave at frame 508 and ne
 frame 0 (the baker's bytes, its rate, never stopped, as long as the picture), and the replay key; with the cart's
 disk mounted (the masks are read off it). For the whole raster (`apps/harness/aurora_boot_raster.mjs`): plane 0
 TRUECOLOR_FULL and plane 1 OVERSCAN, a FLICK on all 280 lines, the border pixels lit, every baked star in the borders
-on plane 1's raster. `--break` runs 11 mutants (no fade-in, no sound, half speed, frozen, never leaves, a flipped bit
-in the aurora, no stars, no wire, the TC plane back in the window, a star plane without its list, a corrupt disk
-block), each caught. `scene_hash.mjs ... 520 30 --composite --disk ...` runs the whole film off the disk with no
+on plane 1's raster. `--break` runs 12 mutants (no fade-in, no sound, half speed, frozen, never leaves, a flipped bit
+in the aurora, no stars, no wire, the other bird's cart in its place, the TC plane back in the window, a star plane
+without its list, a corrupt disk block), each caught. `--peregrine` runs all of it for cart 169 against
+`aurora_boot/peregrine/aurora_ref.json` and its disk (`aurora_boot_bird.mjs`); its "otherbird" mutant is KESTREL's
+cart (its stars miss PEREGRINE's at record 100, its plane 1 differs at the probes 330, 400, 480; at probe 100 the
+stars have not left yet and both planes are equal). `scene_hash.mjs ... 520 30 --composite --disk ...` runs the whole film off the disk with no
 `zg.mem` refusal.
 
 ## What is not done
 
-PEREGRINE's stoop (the lab's `pose` has it; the baker would bake a second set and a key would switch them); the K / P
-key; the sample's level and hiss judged by ear on the board.
+The sample's level and hiss judged by ear on the board; PEREGRINE's cart on PEREGRINE's board (fps, the splash).
