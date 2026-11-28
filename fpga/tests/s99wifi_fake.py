@@ -34,7 +34,8 @@ ping)
         printf ' 42:%%11d          0 GIC-0  53 Level     e0002000.usb\\n' "$n" > "$FAKE/proc/interrupts"
     fi
     exit "$(cat "$FAKE/ping_rc" 2>/dev/null || echo 0)" ;;
-iw) [ "$4" = power_save ] && [ "$3" = get ] && cat "$FAKE/power_save" 2>/dev/null ;;
+iw) [ "$4" = power_save ] && [ "$3" = get ] && cat "$FAKE/power_save" 2>/dev/null
+    [ "$3" = link ] && { cat "$FAKE/link" 2>/dev/null || echo "Connected to 20:6a:94:9c:c9:f8 (on wlan0)"; } ;;
 dmesg) cat "$FAKE/dmesg" 2>/dev/null ;;
 logger) shift 2; echo "$*" >> "$FAKE/syslog" ;;
 insmod) cat "$FAKE/sys/bus/usb/devices/1-1.1/authorized" >> "$FAKE/insmod_saw_auth" 2>/dev/null; [ -e "$FAKE/insmod_brings_wlan0" ] && mkdir -p "$FAKE/sys/class/net/wlan0" && echo 1 > "$FAKE/sys/class/net/wlan0/carrier" ;;

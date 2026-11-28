@@ -24,8 +24,7 @@ def test_start_joins_turns_power_save_off_and_watches(fake: Path) -> None:
     assert r.returncode == 0, r.stderr
     log = calls(fake)
     order = [c.split()[0] for c in log if c.split()[0] in ("ip", "wpa_supplicant", "iw", "udhcpc")]
-    assert order[:5] == ["ip", "iw", "wpa_supplicant", "iw", "udhcpc"]
-    assert "iw dev wlan0 scan" in log  # R95: a scan before the join, or cfg80211 reports no link
+    assert order[:4] == ["ip", "wpa_supplicant", "iw", "udhcpc"]
     assert "iw dev wlan0 set power_save off" in log
     assert (fake / "run/wpa.conf").read_text() == 'network={\n ssid="Metaverse"\n psk=00\n}\n'
     assert oct((fake / "run/wpa.conf").stat().st_mode & 0o777) == "0o600"
@@ -178,3 +177,21 @@ def test_a_network_the_osd_joined_is_not_rejoined_by_the_late_dongle_rule(fake: 
     (fake / "power_save").write_text("Power save: off\n")
     run(fake, "tick")
     assert not any(c.startswith("wpa_supplicant") for c in calls(fake))
+
+
+def test_a_link_cfg80211_calls_not_connected_is_joined_again_once(fake: Path) -> None:
+    # R95: the cold-boot join completed with BSSID 00:00:00:00:00:00; traffic flowed, the OSD said no Wi-Fi.
+    (fake / "link").write_text("Not connected.\n")
+    (fake / "power_save").write_text("Power save: off\n")
+    run(fake, "tick")
+    assert sum(c.startswith("wpa_supplicant") for c in calls(fake)) == 1
+    assert "cfg80211 says not connected: joined again" in syslog(fake)
+    run(fake, "tick")
+    assert sum(c.startswith("wpa_supplicant") for c in calls(fake)) == 1  # once: no rejoin loop
+
+
+def test_a_link_cfg80211_reports_connected_is_left_alone(fake: Path) -> None:
+    (fake / "power_save").write_text("Power save: off\n")
+    run(fake, "tick")
+    assert not any(c.startswith("wpa_supplicant") for c in calls(fake))
+    assert not (fake / "run/relinked").exists()
