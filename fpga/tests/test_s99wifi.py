@@ -24,7 +24,8 @@ def test_start_joins_turns_power_save_off_and_watches(fake: Path) -> None:
     assert r.returncode == 0, r.stderr
     log = calls(fake)
     order = [c.split()[0] for c in log if c.split()[0] in ("ip", "wpa_supplicant", "iw", "udhcpc")]
-    assert order[:4] == ["ip", "wpa_supplicant", "iw", "udhcpc"]
+    assert order[:5] == ["ip", "iw", "wpa_supplicant", "iw", "udhcpc"]
+    assert "iw dev wlan0 scan" in log  # R95: a scan before the join, or cfg80211 reports no link
     assert "iw dev wlan0 set power_save off" in log
     assert (fake / "run/wpa.conf").read_text() == 'network={\n ssid="Metaverse"\n psk=00\n}\n'
     assert oct((fake / "run/wpa.conf").stat().st_mode & 0o777) == "0o600"

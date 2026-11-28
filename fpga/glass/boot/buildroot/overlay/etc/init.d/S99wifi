@@ -61,6 +61,9 @@ join() {
     [ -f $RUN/udhcpc.pid ] && kill "$(cat $RUN/udhcpc.pid)" 2>/dev/null
     killall -q wpa_supplicant 2>/dev/null
     ip link set wlan0 up
+    # R95: a join before any scan connects with no BSS in cfg80211 (sme.c WARN): traffic flows but
+    # `iw link` (the OSD's status) says "Not connected." One scan first fills cfg80211's BSS table.
+    iw dev wlan0 scan >/dev/null 2>&1
     wpa_supplicant -B -i wlan0 -c $RUN/wpa.conf -f $RUN/wpa.log || {
         log "wpa_supplicant failed, see $RUN/wpa.log"
         return 1
