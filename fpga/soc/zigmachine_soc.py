@@ -87,6 +87,7 @@ class ZigMachineSoC(SoCCore):
         hdmi: bool = True,
         audio: dict[str, object] | None = None,
         hp_probe: bool = False,
+        fresco_overlap: int = 0,
         **kwargs: object,
     ) -> None:
         if glass:  # the board's SoC and soc/hp_sim.py: the firmware times itself with ZMCycles and
@@ -113,7 +114,7 @@ class ZigMachineSoC(SoCCore):
             **kwargs,
         )
         if video_cd == "pipe":  # the board: the whole pipeline, out through HDMI (not in soc/hp_sim.py)
-            self._add_video_pipe(platform, glass, video_hp, hdmi, audio, hp_probe)
+            self._add_video_pipe(platform, glass, video_hp, hdmi, audio, hp_probe, fresco_overlap)
         else:
             self.video = ZMVideoTiming(platform, cd=video_cd)
         self.irq.add("video", use_loc_if_exists=True)
@@ -126,11 +127,13 @@ class ZigMachineSoC(SoCCore):
         hdmi: bool,
         audio: dict[str, object] | None,
         hp_probe: bool = False,
+        overlap: int = 0,
     ) -> None:
         """hp: the video DMA's AXI3 HP port (soc/zm_board_mem.py), else a Wishbone master on the bus.
         audio: soc/zm_audio_soc.py add_audio's arguments (its HP port `hp`, `tap`, `break_`); the
         picture then leaves through zm_hdmi_out with the sound, not zm_dvi_out.
-        hp_probe: the read path's debug probe (soc/zm_hp_probe.py), for board-debug builds only."""
+        hp_probe: the read path's debug probe (soc/zm_hp_probe.py), for board-debug builds only.
+        overlap: FRESCO's overlapped pass (soc/zm_video_pipe.py ZMVideo), PEREGRINE only."""
         pads = None
         if hdmi:
             req = platform.request  # type: ignore[attr-defined]  # untyped LiteX platform
@@ -147,7 +150,8 @@ class ZigMachineSoC(SoCCore):
         # TUBE_BOARD: black. The old #121010 tube behind a transparent pixel showed dark grey on the
         # TV, against black borders (ancool, Matt 2026-10-20); the browser's is black too now.
         self.video = ZMVideo(
-            platform, None if audio else pads, overlay=overlay, hp=hp, hp_enable=run, probe=hp_probe, tube=TUBE_BOARD
+            platform, None if audio else pads, overlay=overlay, hp=hp, hp_enable=run, probe=hp_probe, tube=TUBE_BOARD,
+            overlap=overlap,
         )
         if audio is not None:  # the machine's sound (soc/zm_audio_soc.py), and HDMI with it
             add_audio(self, platform, **audio)  # type: ignore[arg-type]  # values typed by add_audio's own signature
@@ -229,6 +233,10 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--out", help="z7: the build directory (default fpga/build/<board>/soc_z7)")
     p.add_argument("--astro", action="store_true", help="z7: ASTROLABE's mailbox (soc/zm_astro.py, SPIKE)")
+    p.add_argument(
+        "--fresco-overlap", type=int, choices=(0, 1, 2, 3), default=0,
+        help="z7: FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP; PEREGRINE, R85), 0 = KESTREL's",
+    )  # fmt: skip
     p.add_argument("--hp-probe", action="store_true", help="z7: the read path's debug probe (cycles/bdiag.c mode 4)")
     p.add_argument("--vivado-explore", action="store_true", help="z7, vivado: --vivado-directives explore")
     p.add_argument(

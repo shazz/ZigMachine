@@ -49,6 +49,8 @@ WINDOW_BYTES = 1 << 7  # the register block: 32 words
 # What a fully transparent picture pixel shows ({B, G, R}, zm_video_mix.v): black on the board
 # and in the browser (site/css/crt.css .container), Matt 2026-10-20; the board passes it explicitly.
 TUBE_BROWSER = TUBE_BOARD = 0x000000
+# zm_video_comp.v OVERLAP: bit 0 mix behind the paint, bit 1 the lazy CLEAR fill (PEREGRINE, R85).
+OVERLAPS = (0, 1, 2, 3)
 # LiteX platforms are untyped Python classes with no common base worth naming.
 Platform = Any
 Picture = dict[str, Signal]
@@ -71,11 +73,16 @@ class ZMVideo(ZMVideoCSRs, LiteXModule):
         hp_enable: Signal | None = None,
         probe: bool = False,
         tube: int = TUBE_BROWSER,
+        overlap: int = 0,
     ) -> None:
         """probe: the read path's debug probe (soc/zm_hp_probe.py, with `hp`); off unless a
         board-debug build asks (soc/zm_z7.py --hp-probe): it is ~100 LUT and 512 FF.
-        tube: the colour behind every plane (TUBE_BROWSER, or TUBE_BOARD)."""
-        self.tube = tube
+        tube: the colour behind every plane (TUBE_BROWSER, or TUBE_BOARD).
+        overlap: zm_video_comp.v's OVERLAP (PEREGRINE's overlapped pass, R85); 0 = KESTREL's RTL,
+        and then no parameter is written at all, so KESTREL's generated Verilog does not move."""
+        if overlap not in OVERLAPS:
+            raise ValueError(f"overlap {overlap}: one of {OVERLAPS}")
+        self.tube, self.overlap = tube, overlap
         self.bus = wishbone.Interface(data_width=32)
         self.drained = Signal()  # the SoC: no CPU store is still on its way to the snoop
         self._csrs()
@@ -94,7 +101,8 @@ class ZMVideo(ZMVideoCSRs, LiteXModule):
         self, platform: Platform, p: Picture, pads: Picture | None, overlay: Overlay, cds: tuple[str, ...]
     ) -> None:
         cd_pix, cd_pix5x, cd_comp = cds
-        self.specials += Instance("zm_video_out", p_TUBE=self.tube, **self._out_ports(p, cd_pix, cd_comp))
+        params: dict[str, int] = {"p_TUBE": self.tube} | ({"p_OVERLAP": self.overlap} if self.overlap else {})
+        self.specials += Instance("zm_video_out", **params, **self._out_ports(p, cd_pix, cd_comp))
         # GLASS HOOK (docs/hardware/FPGA_GLASS.md): the OSD sits on the finished picture,
         # between the scanout and DVI, so it never touches the machine's pixels.
         self.pic = {k: p[k] for k in ("r", "g", "b", "de", "hsync", "vsync")}

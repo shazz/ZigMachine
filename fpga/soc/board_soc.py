@@ -39,12 +39,15 @@ class SocParams:
     comp_mhz: float = 125.0  # FRESCO's compositor
     vivado_directives: str = "fit_timing"  # the place/route set the board closes timing with
     astro: bool = False  # ASTROLABE's mailbox (soc/zm_astro.py): one RAMB36 + ~164 LUT, glass serves it
+    fresco_overlap: int = 0  # FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP): 0 = KESTREL's
 
     def __post_init__(self) -> None:
         if self.ziggy_reads not in READS:
             raise BoardSocError(f"ziggy_reads {self.ziggy_reads!r}: one of {', '.join(READS)}")
         if self.vivado_directives not in DIRECTIVES:
             raise BoardSocError(f"vivado_directives {self.vivado_directives!r}: one of {', '.join(DIRECTIVES)}")
+        if self.fresco_overlap not in (0, 1, 2, 3):
+            raise BoardSocError(f"fresco_overlap {self.fresco_overlap}: 0..3 (zm_video_comp.v OVERLAP)")
         if self.posted < 0 or self.sys_mhz <= 0 or self.comp_mhz <= 0:
             raise BoardSocError(f"posted {self.posted}, sys {self.sys_mhz} MHz, comp {self.comp_mhz} MHz")
 
@@ -70,6 +73,7 @@ class SocParams:
             "comp_mhz": self.comp_mhz,
             "vivado_directives": self.vivado_directives,
             "astro": self.astro,
+            "fresco_overlap": self.fresco_overlap,
         }
 
 
@@ -92,3 +96,10 @@ KESTREL_V13_ASTRO: Final = replace(KESTREL_V13, astro=True, vivado_directives="f
 # 111.1 MHz, N = 8 is 125 (= comp: soc/zm_z7.py Z7CRG then makes them ONE clock). 112.5 is not on it.
 PEREGRINE_SYS111: Final = replace(KESTREL_V13_ASTRO, sys_mhz=1000 / 9)
 PEREGRINE_SYS125: Final = replace(KESTREL_V13_ASTRO, sys_mhz=125.0)
+
+# PEREGRINE's cheaper FRESCO plane (R85 improvement 4, 28 Nov): KESTREL's SoC with the compositor's
+# OVERLAP = 3 (rtl/video/zm_video_comp.v): the mix sweeps behind the paint, and a CLEAR fill is lazy.
+# The RTL replay measures a grouped plane line at max(paint, mix) instead of the sum, and no fill
+# (docs/hardware/boards/PEREGRINE.md "A cheaper FRESCO plane").
+PEREGRINE_FRESCO: Final = replace(KESTREL_V13_ASTRO, fresco_overlap=3)
+PEREGRINE_FRESCO_SYS111: Final = replace(PEREGRINE_SYS111, fresco_overlap=3)
