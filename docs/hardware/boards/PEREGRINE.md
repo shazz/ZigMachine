@@ -129,3 +129,72 @@ same card; the image's boot measures the clock, so nothing else changes.
   the audio clock), and a stopwatch against sysinfo's uptime/bench page; sysinfo's frequency line only
   reads back the firmware's own N (111.1 or 100).
 - Glass: Shift+F11's budget line should show the same cart's share ~10 % lower on the 111 bit.
+
+## A cheaper FRESCO plane (R85 improvement 4, 28 Nov 2026, branch feat/peregrine-fresco)
+
+**Where a plane's time went.** Line-major groups (`hold`/`keep`/`nopfb`) already keep a line on chip
+between planes, so the brief's first candidate (row accumulation in BRAM) is spent: on union_main
+(three overscan planes, one group) the row I/O left is one picture store a line. What a grouped plane
+line costs is its fetch, then paint (~412 comp clocks), then mix (~406), back to back; and every line of
+a fused-clear frame first paints the CLEAR colour (403). Keeping plane-major stacks on chip instead is
+out of reach anyway: PFB + picture are ~1.8 MB against ~430 KB of free BRAM.
+
+**What changed** (`rtl/video/zm_video_comp.v` `OVERLAP`, `SocParams.fresco_overlap`, `--fresco-overlap`;
+0 on KESTREL, whose logic it leaves as it was): bit 0 runs the mix behind the paint in the same pass
+(the mixer reads a pair only once the painter's `front` has passed it), so a plane line costs about
+max(paint, mix); bit 1 makes the CLEAR fill lazy (a generation tag per line-buffer half, one RAMB18; a
+real fill every 255th line). Pixels are unchanged: `tests/test_rtl_video_overlap.py` replays the whole
+corpus on an OVERLAP 3 build against the machine and the browser's picture, with seven break tests.
+
+**Predicted saving** (RTL replay, `tools/video_phase.py <cart> 300 --timing 24 --fuse --line-major
+--nopfb --overlap 0|3`; the saving is the overlapped compute phases, so the board's longer fetch
+latency does not change it; sys = comp x 111.1/125):
+
+| | comp clocks a frame | sys Mc a frame at 111.1 (100) |
+|---|---:|---:|
+| each enabled normal plane (320 columns, 200 lines) | -65,000 | -0.058 (-0.052) |
+| each enabled overscan / fullscreen plane (280 lines) | -113,700 | -0.101 (-0.091) |
+| the frame, any fused clear (no global HBL, no BEAM) | -112,000 | -0.100 (-0.090) |
+
+| `fr.*` bench (normal planes; board 111.1, comp clocks) | today | predicted |
+|---|---:|---:|
+| fr.dirty.p1.comp (1 plane + fill) | 453,453 | ~276,000 |
+| fr.dirty.p2.comp | 655,976 | ~414,000 |
+| fr.static.p3.comp (all lines composited) | 858,331 | ~551,000 |
+| fr.static.p4.comp | 1,058,142 | ~686,000 |
+
+| cart (frame 300, one group) | comp clocks, OVERLAP 0 -> 3 | saving, sys Mc at 111.1 |
+|---|---|---:|
+| union_main (3 overscan) | 981,037 -> 534,399 | 0.40 |
+| tcb_colorshock (3) | 754,436 -> 419,518 | 0.30 |
+| union_l16 (3) | 730,435 -> 395,517 | 0.30 |
+| replicants (3 normal) | 810,791 -> 504,313 | 0.27 |
+| replicants_emlyn (1 overscan) | 479,340 -> 256,142 | 0.20 |
+| leonard (1) | 422,165 -> 245,687 | 0.16 |
+
+A plane-major stack (a plane with an impure handler, e.g. mpp_truecolor's) keeps its row loads and stores
+and saves the mix per plane and the fill on its first layer only.
+
+**Vivado** (one seed, 2026.1, `fit`, `--board peregrine --release --sys-mhz 111.111111111`):
+
+| SoC at 111.1 | WNS sys | WNS comp | WHS | LUT placed | FF | Slices | BRAM tiles | DSP | .bit md5 |
+|---|---|---|---|---|---|---|---|---|---|
+| today (`PEREGRINE_SYS111`, the table above) | +0.111 | +0.581 | +0.033 | 16,105 | 16,226 | 6,656 | 45 | 72 | 92d584f4... |
+| OVERLAP 3 (`PEREGRINE_FRESCO_SYS111`) | **+0.177** | +0.529 | +0.021 | 16,158 | 16,226 | 6,695 | 45.5 | 72 | d89a1af3... |
+
+Every constraint met (TNS 0, THS 0); the worst sys path is still the audio PCM's (not FRESCO), so the
++0.066 ns is seed noise, and the build is under the +0.2 ns bar exactly as today's. The compositor alone
+(OOC, 8 ns, placed): OVERLAP 0 = the base to the LUT (2,432 LUT, 4.5 tiles, 16 DSP, +0.604 ns), OVERLAP 3
++81 LUT, +64 FF, +1 RAMB18, 0 DSP, +0.661 ns (its worst path: the tag RAM into the mixer's DSP). With
+improvement 3 (+5 RAMB36) the two stack to ~50.5 tiles. The 100 MHz build was not run. The .bit and its
+reports: `prototypes/peregrine_day1/fresco/` (local, MD5SUMS).
+
+**Board plan.** Build images and glass as for the 111.1 bit (the sys-clock plan above), boot the two 111.1
+bits on the same card: `zigmachine_111mhz_fit.bit` (today) and the OVERLAP 3 one. Then: the ZIGGY bench's
+`fr.*` page (SHOT0038/39 today; the `.comp` rows should drop as in the table, the frame `sys` rows by the
+same amount once FRESCO is the limit), and OSD fps / `fpga/tools/board_fps.py --only` on union_main,
+supplex_fs2, replicants_emlyn, tcb_colorshock, union_l16 and mpp_truecolor (the plane-major control),
+against today's 111.1 numbers. Look at pictures too: a stale tag or a mixer ahead of the painter shows
+as the CLEAR colour or the previous plane's pixels in a column band (the replay rules both out, the
+board has never run it). `vcal.c`'s boot split of row costs assumes a FILL pass paints: on an OVERLAP 3
+bit its `fill` figure reads the lazy fill (diagnostics only; the dirty-line planner times itself).
