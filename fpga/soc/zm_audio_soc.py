@@ -35,6 +35,7 @@ from litex.soc.integration.soc import SoCRegion
 from litex.soc.interconnect import axi, wishbone
 from migen import Array, ClockSignal, If, Instance, ResetSignal, Signal
 
+from soc.zm_clock import exact_hz
 from soc.zm_hp import ddr_addr, fixed_fields
 
 FPGA = Path(__file__).resolve().parent.parent
@@ -56,9 +57,12 @@ SoC = Any
 
 def rates(sys_hz: int) -> dict[str, int]:
     """zm_audio_soc's parameters: 44.1 kHz and the YM's 2 MHz as exact fractions of sys. (The
-    POKEY needs none: zm_audio_pokey runs each sample's machine cycles in a burst at the strobe.)"""
-    sr, ym = Fraction(44100, sys_hz), Fraction(2_000_000, sys_hz)
-    if sr.denominator >= 1 << 24 or ym.numerator >= ym.denominator:
+    POKEY needs none: zm_audio_pokey runs each sample's machine cycles in a burst at the strobe.)
+    Of the TRUE sys clock (soc/zm_clock.py): 111,111,111 Hz is 1 GHz / 9, so the YM's is 9 / 500.
+    Both MODs must fit zm_audio_frac's 24-bit accumulator."""
+    clk = exact_hz(sys_hz)
+    sr, ym = Fraction(44100) / clk, Fraction(2_000_000) / clk
+    if max(sr.denominator, ym.denominator) >= 1 << 24 or ym.numerator >= ym.denominator:
         raise ValueError(f"no exact 44.1 kHz / 2 MHz from a {sys_hz} Hz system clock")
     return {"p_SR_INC": sr.numerator, "p_SR_MOD": sr.denominator, "p_YM_INC": ym.numerator, "p_YM_MOD": ym.denominator}
 
