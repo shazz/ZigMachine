@@ -33,7 +33,7 @@ HFW_FILES := $(filter-out cycles/board.c,$(FW_FILES)) cycles/bboard.c cycles/bma
 # The glass's input into the cart, and GEM's data disk (bdiskapp.c): per cart, as env.c (they see
 # the cart's w2c_env through host.h).
 HIN_SRC := cycles/binput.c cycles/bcursor.c cycles/bdesk.c host/input_bridge.c cycles/bdiskapp.c
-HFW_DEPS  := $(FW_DEPS) cycles/bmicros.h cycles/bastro.c cycles/bastro.h cycles/bastro_box.h cycles/bastro_post.h cycles/bkosdrive.c cycles/bkosdrive.h cycles/bkosreq.h cycles/bkosfile.c cycles/bkosfile.h cycles/bnet.c cycles/bnet.h cycles/bnetreq.h cycles/bkosfreq.h cycles/bdisk.c cycles/bblit.c cycles/bblit.h cycles/bchisel.c cycles/bchisel.h cycles/bdinval.h cycles/bboard.c cycles/bboard.h cycles/bmailbox.c cycles/bmailbox.h cycles/bdiag.c cycles/bdiag.h cycles/vboard.h cycles/vstat.c cycles/vstat.h cycles/bvstat.h cycles/vseq_wait.h $(HCYC)/gen/csr_addr.h build/vdump/zm_memmap.h \
+HFW_DEPS  := $(FW_DEPS) cycles/bmicros.h cycles/bastro.c cycles/bastro.h cycles/bastro_box.h cycles/bastro_post.h cycles/bkosdrive.c cycles/bkosdrive.h cycles/bkosreq.h cycles/bkosfile.c cycles/bkosfile.h cycles/bnet.c cycles/bnet.h cycles/bnetreq.h cycles/bkosfreq.h cycles/bdisk.c cycles/bblit.c cycles/bblit.h cycles/bchisel.c cycles/bchisel.h cycles/bdinval.h cycles/bboard.c cycles/bboard.h cycles/bclock.h cycles/bmailbox.c cycles/bmailbox.h cycles/bdiag.c cycles/bdiag.h cycles/vboard.h cycles/vstat.c cycles/vstat.h cycles/bvstat.h cycles/vseq_wait.h $(HCYC)/gen/csr_addr.h build/vdump/zm_memmap.h \
 	cycles/binput.c cycles/binput.h cycles/bcursor.c cycles/bcursor.h cycles/bdesk.c cycles/bdesk.h host/host_desk.h host/input_bridge.c host/input_bridge.h host/glass_router.c \
 	cycles/bdiskapp.c cycles/bdiskapp.h cycles/bcartreq.h cycles/bdeskrez.h host/disk_app.h host/zmd_dir.h host/zmd_dir_fat.h gen/glass_cart.h \
 	glass/firmware/glass_input.c glass/firmware/glass_input.h gen/glass_map.h
@@ -100,8 +100,9 @@ H_sim    = $(if $(ZM_VSEQ_CHECK),-DZM_VSEQ_CHECK) $(if $(ZM_NO_VPLAN),-DZM_NO_VP
 	$(B_$(ZM_BLIT)) $(A_$(ZM_AUDIO)) $(if $(ZM_SIM_KEYS),'-DZM_SIM_KEYS="$(ZM_SIM_KEYS)"') \
 	$(if $(ZM_SIM_POINTER),'-DZM_SIM_POINTER="$(ZM_SIM_POINTER)"') $(if $(ZM_MODES),-DZM_MODES=$(ZM_MODES)) \
 	$(if $(ZM_AUDIO_MIRROR),-DZM_AUDIO_MIRROR) $(if $(ZM_BOOTSEC),-DZM_BOOTSEC) $(if $(ZM_KOS_POST),-DZM_KOS_POST=$(ZM_KOS_POST)) $(if $(ZM_LINEMAJOR),-DZM_LINEMAJOR) $(if $(ZM_LM_CHECK),-DZM_LINEMAJOR -DZM_LM_CHECK)
-# ZM_SYS_MHZ=<n>: a bitstream whose sys clock is not 100 MHz (the FPU test bitstream runs 80):
-# board_micros() (bboard.c, the cart's hostMicros) is the one place the firmware reads the clock.
+# board_micros() (bboard.c, the cart's hostMicros) is the one place the firmware reads the clock. The
+# board's images MEASURE it at boot against the VBL (cycles/bclock.h, R85: sys = 1000/N MHz, any bitstream);
+# ZM_SYS_MHZ=<n> fixes it instead, for a bitstream off that grid (the FPU test bitstream runs 80).
 ZM_SYS_MHZ ?=
 H_board  = -DZM_BOARD -DZM_BOOTSEC -DZM_FRAMES=0 -DZM_EVERY=1 $(B_$(ZM_BLIT)) $(A_$(ZM_AUDIO)) $(if $(ZM_SYS_MHZ),-DZM_SYS_MHZ=$(ZM_SYS_MHZ)u)
 

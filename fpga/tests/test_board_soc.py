@@ -14,30 +14,40 @@ from soc import board_soc, boards  # noqa: E402  (after gen/ exists)
 from soc.board_soc import BoardSocError, SocParams  # noqa: E402
 from soc.zigmachine_soc import parse_args  # noqa: E402
 
-# KESTREL v1.3's flags as fpga/boards/microphase_z7_7010/board.mk held them before B2 (BOARD_SOC_FLAGS).
+# KESTREL v1.3's flags as fpga/boards/microphase_z7_7010/board.mk held them before B2 (BOARD_SOC_FLAGS)...
 OLD_FLAGS = (
     "--blit --sound-cpu --posted 8 --no-read-bypass --ziggy-reads prefetch "
     "--cpu-netlist {cpu} --sound-core {snd} --vivado-directives fit_timing"
 )
+# ...and what KESTREL's card has run since 14 Nov (prototypes/kestrel_astro/, md5 19e0a36a): v1.3 + the mailbox,
+# placed with `fit` (fit_timing failed to place it at 100 % slices).
+BOARD_FLAGS = OLD_FLAGS.replace("fit_timing", "fit") + " --astro"
 KEYS = ("cpu_netlist", "sound_core", "blit", "sound_cpu", "posted", "no_read_bypass", "ziggy_reads",
-        "sys_mhz", "comp_mhz", "vivado_directives")  # fmt: skip
+        "sys_mhz", "comp_mhz", "vivado_directives", "astro")  # fmt: skip
 
 
 def _ns(argv: list[str]) -> dict[str, object]:
     return {k: getattr(parse_args(argv), k) for k in KEYS}
 
 
-def test_release_gives_kestrel_exactly_the_flags_its_board_mk_used_to_pass() -> None:
-    soc = boards.get("kestrel").soc
-    old = OLD_FLAGS.format(cpu=soc.cpu_netlist, snd=soc.sound_netlist).split()
+@pytest.mark.parametrize("board", sorted(boards.BOARDS))
+def test_release_gives_each_board_exactly_the_soc_kestrels_card_runs(board: str) -> None:
+    soc = boards.get(board).soc
+    flags = BOARD_FLAGS.format(cpu=soc.cpu_netlist, snd=soc.sound_netlist).split()
 
-    assert _ns(["--target", "z7", "--board", "kestrel", "--release"]) == _ns(["--target", "z7", *old])
+    assert _ns(["--target", "z7", "--board", board, "--release"]) == _ns(["--target", "z7", *flags])
+
+
+def test_the_board_soc_is_v13_plus_the_mailbox_and_nothing_else() -> None:
+    v13 = board_soc.KESTREL_V13
+    assert board_soc.KESTREL_V13_ASTRO == dataclasses.replace(v13, astro=True, vivado_directives="fit")
+    assert not v13.astro and v13.parser_defaults()["astro"] is False
 
 
 def test_without_release_the_parser_defaults_are_unchanged() -> None:
     args = parse_args(["--target", "z7", "--board", "kestrel"])
     assert (args.blit, args.sound_cpu, args.cpu_netlist, args.sound_core) == (False, False, None, None)
-    assert (args.no_read_bypass, args.vivado_directives) == (False, "default")
+    assert (args.no_read_bypass, args.vivado_directives, args.astro) == (False, "default", False)
 
 
 def test_an_explicit_flag_still_wins_over_the_release_default() -> None:
@@ -46,7 +56,8 @@ def test_an_explicit_flag_still_wins_over_the_release_default() -> None:
 
 
 def test_peregrine_starts_with_kestrels_soc() -> None:
-    assert boards.get("peregrine").soc == boards.get("kestrel").soc == board_soc.KESTREL_V13
+    assert boards.get("peregrine").soc == boards.get("kestrel").soc == board_soc.KESTREL_V13_ASTRO
+
 
 
 def test_the_netlists_live_in_build_vexgen() -> None:

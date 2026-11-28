@@ -12,7 +12,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from soc.board_soc import KESTREL_V13, SocParams
+from soc.board_soc import KESTREL_V13_ASTRO, SocParams
 
 FPGA = Path(__file__).resolve().parent.parent
 DEFAULT = "kestrel"
@@ -37,10 +37,11 @@ class Board:
 
 
 BOARDS: dict[str, Board] = {
-    "kestrel": Board("kestrel", "microphase_z7_7010", "xc7z010clg400-1", "xc7z010clg400", True, KESTREL_V13),
+    "kestrel": Board("kestrel", "microphase_z7_7010", "xc7z010clg400-1", "xc7z010clg400", True, KESTREL_V13_ASTRO),
     # PEREGRINE: the same Z7-Lite PCB with a XC7Z020-1CLG400C (ordered 14 Nov 2026). It starts with
-    # KESTREL's SoC: its extra LUTs are R84/R85's, one measured parameter at a time.
-    "peregrine": Board("peregrine", "microphase_z7_7020", "xc7z020clg400-1", "xc7z020clg400", False, KESTREL_V13),
+    # KESTREL's SoC, exactly the one KESTREL's card runs (the place/route set too): its extra LUTs are
+    # R84/R85's, one measured parameter at a time.
+    "peregrine": Board("peregrine", "microphase_z7_7020", "xc7z020clg400-1", "xc7z020clg400", False, KESTREL_V13_ASTRO),
 }
 
 

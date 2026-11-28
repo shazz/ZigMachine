@@ -6,6 +6,7 @@
 const std = @import("std");
 const mc = @import("map_cart.zig");
 const bus = @import("bus.zig");
+const sysclk = @import("sysclk.zig");
 
 pub const NMEAN = mc.VSTAT_WORDS - mc.VS_FRAME;
 pub const NCAL = mc.VCAL_WORDS - mc.VC_MIX1;
@@ -16,6 +17,7 @@ pub const Info = struct {
     flags: u32 = 0,
     mean: [NMEAN]u32 = [_]u32{0} ** NMEAN,
     cal: ?[NCAL]u32 = null,
+    sys_n: u32 = sysclk.KESTREL_N, // the clock the means count in (sysclk.zig)
 };
 
 const TRIES = 4;
@@ -24,13 +26,17 @@ pub fn read(ddr: bus.Ddr) Info {
     if (ddr.bytes() < mc.MB_BYTES) return .{};
     const mb = (ddr.bytes() - mc.MB_BYTES) / 4;
     const at = mb + mc.VSTAT_AT;
-    const info = Info{ .cal = readCal(ddr) };
+    const info = Info{ .cal = readCal(ddr), .sys_n = sysclk.read(ddr) };
     if (ddr.words[mb] != mc.MB_MAGIC or ddr.words[at + mc.VS_MAGIC] != mc.VSTAT_MAGIC) return info;
     var w: [mc.VSTAT_WORDS]u32 = undefined;
     for (0..TRIES) |_| {
         const seq = ddr.words[at + mc.VS_SEQ];
         for (&w, 0..) |*x, i| x.* = ddr.words[at + i];
-        if (seq & 1 == 0 and ddr.words[at + mc.VS_SEQ] == seq) return decode(&w, info.cal);
+        if (seq & 1 == 0 and ddr.words[at + mc.VS_SEQ] == seq) {
+            var d = decode(&w, info.cal);
+            d.sys_n = info.sys_n;
+            return d;
+        }
     }
     return info;
 }

@@ -9,5 +9,8 @@ enum { ZM_CART_RESET = 0, ZM_CART_BOOTING = 1, ZM_CART_RUNNING = 2, ZM_CART_TRAP
 
 void board_state(uint32_t state);
 void board_beat(uint32_t frames);
+/* The sys clock (bclock.h): measured against the VBL on the board, before the first board_micros();
+ * a no-op where the build names ZM_SYS_MHZ (the sim). Traps on no VBL or an off-grid clock. */
+void board_clock_boot(void);
 
 #endif

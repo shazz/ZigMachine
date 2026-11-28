@@ -12,8 +12,9 @@
 const std = @import("std");
 const mc = @import("map_cart.zig");
 const vstat = @import("vstat.zig");
+const sysclk = @import("sysclk.zig");
 
-/// ZIGGY's cycles in a 60 Hz frame at 100 MHz.
+/// ZIGGY's cycles in a 60 Hz frame at 100 MHz (KESTREL's; a Sample carries its own clock's).
 pub const FRAME_60: u32 = 1_666_667;
 /// Lines a pass covers: passes / LINES is how many planes the frame composed.
 pub const LINES: u32 = 280;
@@ -26,6 +27,7 @@ pub const Sample = struct {
     idle: u32 = 0,
     other: u32 = 0,
     passes: u32 = 0,
+    frame60: u32 = FRAME_60, // the 60 fps frame in this sys clock's cycles (sysclk.zig, R85)
 
     /// Cycles the frame really used (all but the VBL wait).
     pub fn busy(self: Sample) u32 {
@@ -34,7 +36,7 @@ pub const Sample = struct {
 
     /// What the cart may spend and still make 60 fps with this many planes (negative: over).
     pub fn headroom(self: Sample) i64 {
-        return @as(i64, FRAME_60) - self.fresco - self.hbl - self.other;
+        return @as(i64, self.frame60) - self.fresco - self.hbl - self.other;
     }
 };
 
@@ -57,6 +59,7 @@ pub fn sample(i: *const vstat.Info) ?Sample {
         .idle = idle,
         .other = m(i, mc.VS_FRAME) -| (cart + seq),
         .passes = m(i, mc.VS_PASSES),
+        .frame60 = sysclk.frame60(i.sys_n),
     };
 }
 
@@ -84,7 +87,7 @@ pub const Smooth = struct {
     pub fn avg(self: *const Smooth) ?Sample {
         const k = @min(self.n, AVG);
         if (k == 0) return null;
-        var sum = [_]u64{0} ** 7;
+        var sum = [_]u64{0} ** std.meta.fields(Sample).len;
         for (0..k) |j| {
             const s = self.ring[(self.at + PEAK - 1 - j) % PEAK];
             inline for (std.meta.fields(Sample), 0..) |f, x| sum[x] += @field(s, f.name);
@@ -118,5 +121,5 @@ pub fn planesText(buf: []u8, passes: u32) []const u8 {
 
 /// The share of the 60 fps frame the work uses, in percent.
 pub fn percent(s: Sample) u32 {
-    return @intCast((@as(u64, s.busy()) * 100 + FRAME_60 / 2) / FRAME_60);
+    return @intCast((@as(u64, s.busy()) * 100 + s.frame60 / 2) / s.frame60);
 }

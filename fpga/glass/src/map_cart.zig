@@ -40,6 +40,16 @@ pub const DESK_REZ_FROM_TOP: u32 = 0x304;
 pub const DESK_REZ_TAG: u32 = 0x5200_0000; // "R"
 pub const DESK_REZ_TAG_MASK: u32 = 0xFF00_0000;
 
+// --- the sys clock, at window end - SYSCLK_FROM_TOP (CPU 0x41FF_FCF8; R85) ---------------------
+// SYSCLK_TAG | N: sys runs at 1000/N MHz (the PLL's VCO is 1 GHz: 10 = KESTREL's 100 MHz, 9 = 111.1).
+// The board firmware measures it at boot against the VBL (cycles/bclock.h) and writes it here; the
+// window is rewritten whole at each load, so 0 is a firmware that does not say (one built before
+// R85: 100 MHz). Glass scales what it shows in sys cycles by it (budget.zig, snd_info.zig).
+pub const SYSCLK_FROM_TOP: u32 = 0x308;
+pub const SYSCLK_TAG: u32 = 0x4300_0000; // "C"
+pub const SYSCLK_TAG_MASK: u32 = 0xFF00_0000;
+pub const SYSCLK_VCO_KHZ: u32 = 1_000_000;
+
 // --- the boot sector's skip word, at window end - BOOTSEC_SKIP_FROM_TOP (CPU 0x41FF_FC20) ----
 // A disk's executable boot sector (fpga/cycles/bbootsec.c) runs when the disk goes in, as in
 // the browser; not when a program quits back to the OS over the same disk (swapCart req 4),
@@ -257,7 +267,7 @@ pub const SIF_MODE_SHIFT: u32 = 8;
 pub const SIF_MODE_MASK: u32 = 3;
 // The render's clock: both CPUs run at the sys clock, so a 60 Hz frame's 735 samples have
 // 1.67 Mc of it: load = cycles * SND_RATE_HZ / (samples * SND_CLOCK_HZ).
-pub const SND_CLOCK_HZ: u32 = 100_000_000;
+pub const SND_CLOCK_HZ: u32 = 100_000_000; // KESTREL's: the block's reader takes the measured one (sysclk.zig)
 pub const SND_RATE_HZ: u32 = 44_100;
 // SI_HEAD's route: who runs the players.
 pub const ROUTE_NONE: u32 = 0; // never written: no music in this firmware

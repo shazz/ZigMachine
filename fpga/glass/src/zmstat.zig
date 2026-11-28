@@ -114,10 +114,10 @@ fn opt(w: *std.Io.Writer, v: ?u32) !void {
 
 fn bard(w: *std.Io.Writer, i: *const snd_info.Info) !void {
     const playing = i.state == .ok and i.route == mc.ROUTE_BARD and i.player != mc.PLAYER_NONE and i.started;
-    const now = if (playing) snd_info.loadPct(i.cycles, i.samples) else null;
+    const now = if (playing) snd_info.loadPct(i.cycles, i.samples, i.sys_hz) else null;
     const cur = now orelse return w.writeAll("-");
     try w.print("{d}/", .{cur});
-    const peak = snd_info.loadPct(i.peak_cycles, i.peak_samples) orelse return w.writeAll("-");
+    const peak = snd_info.loadPct(i.peak_cycles, i.peak_samples, i.sys_hz) orelse return w.writeAll("-");
     try w.print("{d}", .{peak});
 }
 

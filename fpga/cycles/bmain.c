@@ -193,6 +193,7 @@ static void run(uint32_t beat0) {
 /* Returns the CART_BEATs the POST and a boot sector already gave (run() goes on from there). */
 static uint32_t boot(void) {
     uint32_t t0 = board_cycles();
+    board_clock_boot(); /* before bdisk_boot: its timeouts are board_micros() (bclock.h) */
 #ifdef ZM_SPLIT_SYS
     bsys_link(); /* the lean cart image first (bsys.h): its header says where the disk may start */
 #endif
