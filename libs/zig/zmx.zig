@@ -26,10 +26,22 @@
 //                                               | ((rs1 >> 16) & (W-1)),
 //                                          LOGICAL shifts, W = 2^logW, H = 2^logH, 8..1024
 //
+// ZM-X v2 (PEREGRINE's core only; docs/project/DECISIONS.md 2026-11-28), funct3 0:
+//   min8u    8                     0       per unsigned byte lane: min(a, b)
+//   max8u    9                     0       per unsigned byte lane: max(a, b)
+//   key8     10                    0       per byte lane: a != 0 ? a : b (sprite a over plane b,
+//                                          colour 0 transparent)
+//   perm8    11                    0       lane i = b.lane[i] < 4 ? a.lane[b.lane[i]] : 0, i.e.
+//                                          wasm's i8x16.swizzle on 4 lanes (0x00010203 = byte
+//                                          reverse, 0x80808000 = zero-extend lane 0)
+// On a core without v2 (KESTREL) a ZM_ZMX2 image traps and runs the C twin; without ZM_ZMX2 the
+// imports call these bodies in the ROM. Same integers everywhere.
+//
 // Lanes: byte i of a word is bits [8i+7:8i] (little-endian: byte i is pixel x+i of
 // a row read with lw). No carry or borrow ever crosses a lane.
 // Wasm imports (step 2, all i32): zmMulsh16, zmMulsh15, zmTex2d(u, v, dims) with
-// dims = the tex2d funct7, zmFunnel1/2/3(lo, hi), zmAdd8s, zmSub8s, zmAvg8, zmAdd8.
+// dims = the tex2d funct7, zmFunnel1/2/3(lo, hi), zmAdd8s, zmSub8s, zmAvg8, zmAdd8;
+// v2: zmMin8u, zmMax8u, zmKey8, zmPerm8.
 //
 // Not an instruction: rcp(), a 512-byte table + one Newton step in two mulsh,
 // the perspective divide's replacement (36-cycle div -> ~10 instructions).
@@ -111,6 +123,46 @@ pub inline fn avg8(a: u32, b: u32) u32 {
 pub inline fn splat8(b: u8) u32 {
     return @as(u32, b) *% 0x01010101;
 }
+
+// ---- ZM-X v2: lane picks -------------------------------------------------
+
+inline fn lane(w: u32, comptime i: u5) u8 {
+    return @truncate(w >> (8 * i));
+}
+
+/// Per lane min(a, b), unsigned.
+pub inline fn min8u(a: u32, b: u32) u32 {
+    var r: u32 = 0;
+    inline for (0..4) |i| r |= @as(u32, @min(lane(a, i), lane(b, i))) << (8 * i);
+    return r;
+}
+
+/// Per lane max(a, b), unsigned.
+pub inline fn max8u(a: u32, b: u32) u32 {
+    var r: u32 = 0;
+    inline for (0..4) |i| r |= @as(u32, @max(lane(a, i), lane(b, i))) << (8 * i);
+    return r;
+}
+
+/// Per lane a != 0 ? a : b: four pixels of sprite `a` over plane `b`, colour 0 transparent.
+pub inline fn key8(a: u32, b: u32) u32 {
+    var r: u32 = 0;
+    inline for (0..4) |i| r |= @as(u32, if (lane(a, i) != 0) lane(a, i) else lane(b, i)) << (8 * i);
+    return r;
+}
+
+/// Lane i = sel.lane[i] < 4 ? a.lane[sel.lane[i]] : 0.
+pub inline fn perm8(a: u32, sel: u32) u32 {
+    var r: u32 = 0;
+    inline for (0..4) |i| {
+        const s = lane(sel, i);
+        if (s < 4) r |= ((a >> @as(u5, @intCast(8 * @as(u32, s)))) & 0xFF) << (8 * i);
+    }
+    return r;
+}
+
+/// perm8's selector for a byte reverse (a big-endian word, a 4-pixel mirror).
+pub const PERM_REV: u32 = 0x00010203;
 
 // ---- rcp: the reciprocal without a divide ---------------------------------
 

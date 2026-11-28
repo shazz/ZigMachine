@@ -54,3 +54,20 @@ export fn zmAvg8(a: u32, b: u32) u32 {
 export fn zmAdd8(a: u32, b: u32) u32 {
     return zmx.add8(a, b);
 }
+
+// ZM-X v2 (PEREGRINE's core; libs/zig/zmx.zig): the same integers on every host.
+export fn zmMin8u(a: u32, b: u32) u32 {
+    return zmx.min8u(a, b);
+}
+
+export fn zmMax8u(a: u32, b: u32) u32 {
+    return zmx.max8u(a, b);
+}
+
+export fn zmKey8(a: u32, b: u32) u32 {
+    return zmx.key8(a, b);
+}
+
+export fn zmPerm8(a: u32, sel: u32) u32 {
+    return zmx.perm8(a, sel);
+}

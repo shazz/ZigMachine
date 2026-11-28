@@ -10,7 +10,9 @@
  *   funct7 1  funct3 0/1  mulsh   bits [47:16] / [46:15] of the signed 64-bit product
  *   funct7 2  funct3 k    funnel  (rs1 >> 8k) | (rs2 << (32 - 8k)), k = 1..3
  *   funct7 3..6 funct3 0  add8s, sub8s, avg8 (floor), add8: four unsigned byte lanes
- *   funct3 7, funct7 = (logW - 3) | (logH - 3) << 3 (bit 6 clear): tex2d */
+ *   funct3 7, funct7 = (logW - 3) | (logH - 3) << 3 (bit 6 clear): tex2d
+ * ZM-X v2 (PEREGRINE's core; a KESTREL core traps them and trap.c runs this twin):
+ *   funct7 8..11 funct3 0  min8u, max8u, key8 (a != 0 ? a : b), perm8 (lane i = a.lane[b.lane[i]], 0 if >= 4) */
 #ifndef ZM_ZMX_TWIN_H
 #define ZM_ZMX_TWIN_H
 
@@ -22,6 +24,10 @@
 #define ZMX_F7_SUB8S 4u
 #define ZMX_F7_AVG8 5u
 #define ZMX_F7_ADD8 6u
+#define ZMX_F7_MIN8U 8u
+#define ZMX_F7_MAX8U 9u
+#define ZMX_F7_KEY8 10u
+#define ZMX_F7_PERM8 11u
 #define ZMX_F3_TEX2D 7u
 #define ZMX_DIMS(logw, logh) ((((logw) - 3u) & 7u) | ((((logh) - 3u) & 7u) << 3)) /* tex2d's funct7 */
 
@@ -53,6 +59,20 @@ static inline uint32_t zmx_lanes(uint32_t a, uint32_t b, unsigned op) {
     return r;
 }
 
+/* One ZM-X v2 op over the four lanes (funct7 8..11). */
+static inline uint32_t zmx_lanes2(uint32_t a, uint32_t b, unsigned op) {
+    uint32_t r = 0;
+    for (unsigned i = 0; i < 32; i += 8) {
+        uint32_t x = (a >> i) & 255u, y = (b >> i) & 255u, l;
+        if (op == ZMX_F7_MIN8U) l = x < y ? x : y;
+        else if (op == ZMX_F7_MAX8U) l = x < y ? y : x;
+        else if (op == ZMX_F7_KEY8) l = x ? x : y;
+        else l = y < 4u ? (a >> (8u * y)) & 255u : 0u;
+        r |= l << i;
+    }
+    return r;
+}
+
 /* The op an encoding names, for trap.c: 1 and *rd set, or 0 when it is no ZM-X op (still illegal). */
 static inline int zmx_eval(uint32_t insn, uint32_t a, uint32_t b, uint32_t* rd) {
     uint32_t f3 = (insn >> 12) & 7u, f7 = insn >> 25;
@@ -61,6 +81,7 @@ static inline int zmx_eval(uint32_t insn, uint32_t a, uint32_t b, uint32_t* rd) 
     if (f7 == ZMX_F7_MULSH && f3 <= 1u) return *rd = zmx_mulsh(a, b, 16u - f3), 1;
     if (f7 == ZMX_F7_FUNNEL && f3 >= 1u && f3 <= 3u) return *rd = zmx_funnel(a, b, f3), 1;
     if (f7 >= ZMX_F7_ADD8S && f7 <= ZMX_F7_ADD8 && f3 == 0u) return *rd = zmx_lanes(a, b, f7), 1;
+    if (f7 >= ZMX_F7_MIN8U && f7 <= ZMX_F7_PERM8 && f3 == 0u) return *rd = zmx_lanes2(a, b, f7), 1;
     return 0;
 }
 

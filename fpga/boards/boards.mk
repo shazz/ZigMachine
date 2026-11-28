@@ -10,6 +10,10 @@ $(error BOARD=$(BOARD) is not a board: kestrel or peregrine (fpga/boards/boards.
 endif
 include $(BOARD_DIR)/board.mk
 BOARD_XDC := $(BOARD_DIR)/board.xdc
+# ZM-X v2 (min8u/max8u/key8/perm8) is in the board's release core when its netlist says Zmx2
+# (vexgen `zmx2`): then the board's cart images turn their imports into instructions (cycles/split.mk
+# ZM_ZMX2). KESTREL's core has none, so its images call the ROM's twins as before.
+BOARD_ZMX2 := $(if $(findstring Zmx2,$(BOARD_CPU_CORE)),1)
 # What the board's builds write: the SoC (soc_z7) and the release bitstream (release/).
 BOARD_BUILD := build/$(BOARD)
 SOC_OUT     := $(BOARD_BUILD)/soc_z7

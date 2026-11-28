@@ -14,3 +14,9 @@ pub extern fn zmAdd8s(a: u32, b: u32) u32;
 pub extern fn zmSub8s(a: u32, b: u32) u32;
 pub extern fn zmAvg8(a: u32, b: u32) u32;
 pub extern fn zmAdd8(a: u32, b: u32) u32;
+// ZM-X v2: one instruction each only in a PEREGRINE cart image (split.mk ZM_ZMX2); a call into the
+// ROM's twin on KESTREL and in the browser. sel = zmx.PERM_REV for a byte reverse.
+pub extern fn zmMin8u(a: u32, b: u32) u32;
+pub extern fn zmMax8u(a: u32, b: u32) u32;
+pub extern fn zmKey8(a: u32, b: u32) u32;
+pub extern fn zmPerm8(a: u32, sel: u32) u32;
