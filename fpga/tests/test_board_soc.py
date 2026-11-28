@@ -88,3 +88,18 @@ def test_make_names_the_same_netlists_as_the_table() -> None:
 def test_soc_params_has_a_default_for_everything_but_the_two_cores() -> None:
     soc = SocParams("a.v", "b.v")
     assert (soc.blit, soc.posted, soc.read_bypass, soc.ziggy_reads) == (True, 8, False, "prefetch")
+
+
+def test_ziggy_core_defaults_name_kestrels_own_netlist() -> None:
+    assert board_soc.ziggy_core() == "VexRiscv_I16w2D16w2SealFpuZmxE.v" == board_soc.KESTREL_V13.cpu_core
+
+
+def test_ziggy_core_names_peregrines_d_cache_and_zmx2_cores() -> None:
+    assert board_soc.ziggy_core(32, 4, zmx2=True) == "VexRiscv_I16w2D32w4SealFpuZmx2E.v"
+    assert board_soc.ziggy_core(64, 4) == "VexRiscv_I16w2D64w4SealFpuZmxE.v"
+
+
+@pytest.mark.parametrize(("kib", "ways"), [(8, 2), (16, 4), (64, 2), (32, 1)])
+def test_ziggy_core_refuses_a_geometry_with_no_netlist(kib: int, ways: int) -> None:
+    with pytest.raises(BoardSocError, match="no netlist"):
+        board_soc.ziggy_core(kib, ways)
