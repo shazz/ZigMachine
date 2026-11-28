@@ -59,13 +59,18 @@ OUT_SOURCES = [
 
 
 def cxxrtl(
-    rtl_dir: Path, out_dir: Path, top: str = "zm_video_comp", sources: list[str] = SOURCES, tube: int | None = None
+    rtl_dir: Path, out_dir: Path, top: str = "zm_video_comp", sources: list[str] = SOURCES, tube: int | None = None,
+    overlap: int = 0, lazy_gw: int | None = None,
 ) -> Path:
-    """`top` as CXXRTL C++ in out_dir/<top>.cc; `tube` overrides its TUBE ({B, G, R}, the board's)."""
+    """`top` as CXXRTL C++ in out_dir/<top>.cc; `tube` overrides its TUBE ({B, G, R}, the board's);
+    `overlap` sets OVERLAP (zm_video_comp.v: PEREGRINE's overlapped pass, 0 = KESTREL's), `lazy_gw`
+    its lazy fill's generation width (a short one wraps every few lines)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{top}.cc"
     reads = " ".join(str(rtl_dir / s) for s in sources)
     chparam = f"chparam -set TUBE {tube} {top}; " if tube is not None else ""
+    chparam += f"chparam -set OVERLAP {overlap} {top}; " if overlap else ""
+    chparam += f"chparam -set LAZY_GW {lazy_gw} {top}; " if lazy_gw is not None else ""
     script = f"read_verilog -I{FPGA / 'gen'} -I{rtl_dir} {reads}; {chparam}hierarchy -check -top {top}; proc; "
     script += f"write_cxxrtl {out}"
     if yowasp_yosys.run_yosys(["-q", "-p", script]) != 0:
@@ -75,7 +80,7 @@ def cxxrtl(
 
 def build_tb(
     rtl_dir: Path = RTL, out_dir: Path = FPGA / "build" / "tests", out: bool = False, tube: int | None = None,
-    desk: bool = False,
+    desk: bool = False, overlap: int = 0, lazy_gw: int | None = None,
 ) -> Path:
     """The replay testbench (`out`: the whole-frame one) linked against the RTL in
     rtl_dir, as out_dir/video_comp_tb (video_out_tb). `tube`: built with that TUBE
@@ -89,10 +94,10 @@ def build_tb(
     if desk:  # the desk mode on the wire (tests/tb/video_desk_tb.cpp), on zm_video_out
         tb, top, sources = DESK_TB, "zm_video_out", OUT_SOURCES
     work = out_dir / f".build-{os.getpid()}-{top}"
-    cc = cxxrtl(rtl_dir, work, top, sources, tube)
+    cc = cxxrtl(rtl_dir, work, top, sources, tube, overlap, lazy_gw)
     inc = [f"-I{CXXRTL_INCLUDE}", f"-I{cc.parent}", f"-I{FPGA / 'build' / 'vdump'}", f"-I{TB.parent}"]
     subprocess.run(["clang++", "-std=c++17", "-O2", *inc, str(tb), "-o", str(work / "tb")], check=True)
-    exe = out_dir / (tb.stem + (f"_tube{tube:06x}" if tube is not None else ""))
+    exe = out_dir / (tb.stem + (f"_tube{tube:06x}" if tube is not None else "") + (f"_ovl{overlap}" if overlap else "") + (f"_gw{lazy_gw}" if lazy_gw else ""))
     os.replace(work / "tb", exe)
     shutil.rmtree(work)
     return exe

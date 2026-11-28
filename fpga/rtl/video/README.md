@@ -259,6 +259,17 @@ synthetic `alpha` 2.75 M, `worst` (4 medium planes over BEAM) 3.52 M. A frame at
 store 400 or 800) around its paint; the real carts' frames in the integration
 test are below.
 
+**PEREGRINE's overlapped pass** (`zm_video_comp` `OVERLAP`, R85 improvement 4; KESTREL builds 0,
+which leaves its logic as it was). Bit 0: a PLANE pass that mixes starts the mixer with the painter, and
+the mixer reads pair m only once m is below the painter's `front` (`zm_video_paint.v`): columns go to
+the raster in increasing order, so every pair below the one being written is final. A grouped plane
+line then costs about max(paint, mix) instead of their sum (union_main, 3 overscan planes, `--timing 24
+--fuse --line-major --nopfb`: 981 K -> 534 K comp clocks a frame with bit 1). Bit 1: a CLEAR `fill`
+bumps a generation instead of painting 400 pairs; each line-buffer half carries the generation it was
+written in (a tag RAM), and a read with an old tag returns the CLEAR colour. Every 255th fill, and the
+first after a reset, is a real one, so an old tag never comes round. `tests/test_rtl_video_overlap.py`
+replays the whole corpus on an OVERLAP build (and with a 1-bit generation, a real fill every other line).
+
 ### Integration (Fable #9)
 
 `tools/video_sim_run.py` (`make -C fpga video-sim`; TESTING.md item 6): the

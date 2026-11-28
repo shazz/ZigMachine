@@ -37,6 +37,8 @@ module zm_video_planepath (
     output wire          lb_we_lo, lb_we_hi,
     output wire [8:0]    lb_addr,
     output wire [31:0]   lb_data,
+    output wire          paint_on,         // one clock: the painter starts (zm_video_paint.v `front`)
+    output wire [8:0]    lb_front,
     output wire          overflow
 );
 `include "zm_video_memmap.vh"
@@ -71,6 +73,8 @@ module zm_video_planepath (
         .band(band), .band_open(band_open), .hit(hit), .flick(flick), .tc(tc), .s0(s0), .nbase(nbase),
         .paint_done(paint_done), .done(done));
 
+    assign paint_on = paint_start;
+
     zm_video_fetch u_fetch (
         .clk(clk), .rst(rst), .start(fetch_start), .addr(fetch_addr), .nbytes(fetch_len),
         .done(fetch_done), .overflow(overflow), .rd_req_valid(rd_req_valid),
@@ -93,7 +97,7 @@ module zm_video_planepath (
               regs[(ZM_REG_TC_OFS_R + plane) * 8 +: 8]}), .stride(stride), .s0(s0), .ov(ov), .band(band),
         .band_open(band_open), .hit(hit), .flick(flick), .nbase(nbase), .fb_raddr(word_raddr),
         .fb_rdata(word_rdata), .pal_raddr(pal_raddr), .pal_rdata(pal_rdata), .lb_we_lo(lb_we_lo),
-        .lb_we_hi(lb_we_hi), .lb_addr(lb_addr), .lb_data(lb_data), .done(paint_done));
+        .lb_we_hi(lb_we_hi), .lb_addr(lb_addr), .lb_data(lb_data), .front(lb_front), .done(paint_done));
 endmodule
 
 `default_nettype wire

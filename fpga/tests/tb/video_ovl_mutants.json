@@ -1,0 +1,54 @@
+[
+  {
+    "id": "ovl_gate_ignored",
+    "file": "zm_video_mix.v",
+    "old": "assign adv = run && {1'b0, m} < avail;",
+    "new": "assign adv = run;",
+    "catch": "tutorial"
+  },
+  {
+    "id": "ovl_lag_one_short",
+    "file": "zm_video_comp.v",
+    "old": "ovl_on ? {1'b0, pp_front} : 10'd0",
+    "new": "ovl_on ? {1'b0, pp_front} + 10'd1 : 10'd0",
+    "catch": "union_intro"
+  },
+  {
+    "id": "ovl_done_on_a_bubble",
+    "file": "zm_video_mix.v",
+    "old": "(GATE != 0 ? m4 == PAIRS - 1 : !v3)",
+    "new": "!v3",
+    "catch": "res_switch"
+  },
+  {
+    "id": "ovl_front_not_reset",
+    "file": "zm_video_paint.v",
+    "old": "if (start) front <= dst0[9:1];",
+    "new": "if (1'b0) front <= dst0[9:1];",
+    "catch": "union_intro"
+  },
+  {
+    "id": "ovl_gate_open_at_take",
+    "file": "zm_video_comp.v",
+    "old": "{1'b0, cmd_op != 3'd1}",
+    "new": "{1'b0, 1'b1}",
+    "catch": "union_intro"
+  },
+  {
+    "id": "ovl_lazy_tag_ignored",
+    "file": "zm_video_comp.v",
+    "old": "tag_q[7:0] == tag ? lb_q[31:0] : fill_bg",
+    "new": "lb_q[31:0]",
+    "catch": "tutorial",
+    "fuse": true
+  },
+  {
+    "id": "ovl_lazy_never_real",
+    "file": "zm_video_comp.v",
+    "old": "assign lazy_ok = !real_due && gen != {LAZY_GW{1'b1}};",
+    "new": "assign lazy_ok = !real_due;",
+    "catch": "tutorial",
+    "fuse": true,
+    "lazy_gw": 1
+  }
+]

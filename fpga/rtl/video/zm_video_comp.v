@@ -31,12 +31,24 @@
 //
 // Memory is reached through one read port (zm_video_fetch.v) and one write port
 // (zm_video_rowio.v), both bursts of 64-bit beats at bus addresses.
+//
+// OVERLAP (PEREGRINE, R85 improvement 4; 0 = KESTREL, whose logic it leaves as it was): what a
+// pass may run at once. Bit 0: the mix sweeps behind the painter in the same pass (zm_video_mix.v
+// GATE, zm_video_paint.v `front`), so a plane pass costs about max(paint, mix), not the sum.
+// Bit 1: a lazy CLEAR fill. Each line-buffer pair half carries the generation it was written in
+// (a tag RAM beside it); a `fill` pass bumps the generation instead of painting 400 pairs, and a
+// read whose tag is old returns the CLEAR colour, which is what the fill would have left there.
+// Every 255th fill (and the first after a reset) is a real one, so an old tag never comes round.
 `default_nettype none
 
 module zm_video_comp #(
     // What a fully transparent picture pixel shows (zm_video_mix.v): black, the browser's
     // tube too (site/css/crt.css); soc/zm_video_pipe.py passes it down explicitly.
-    parameter [23:0] TUBE = 24'h000000
+    parameter [23:0] TUBE = 24'h000000,
+    parameter integer OVERLAP = 0,
+    // OVERLAP bit 1's generation counter width (1..8): 8 on the board; the tests shrink it so a
+    // wrap, and so the real fill that guards it, happens every few lines (tests/test_rtl_video_overlap.py).
+    parameter integer LAZY_GW = 8
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -154,23 +166,48 @@ module zm_video_comp #(
     wire [8:0] lb_waddr = bg_we ? bg_addr : ld_lb_we ? ld_addr : pt_addr;
     wire [63:0] lb_wdata = bg_we ? {bg_data, bg_data} : ld_lb_we ? ld_lb_data : {pt_data, pt_data};
     wire [8:0] lb_ra = mix_busy ? mix_raddr : st_raddr;
+    wire [63:0] lb_q;                   // the line buffer as read (OVERLAP bit 1: tags applied)
     zm_video_sdpram #(.AW(9), .DW(32)) u_lb_lo (.clk(clk), .we({4{bg_we || ld_lb_we || pt_lo}}),
-        .waddr(lb_waddr), .wdata(lb_wdata[31:0]), .raddr(lb_ra), .rdata(lb_rdata[31:0]));
+        .waddr(lb_waddr), .wdata(lb_wdata[31:0]), .raddr(lb_ra), .rdata(lb_q[31:0]));
     zm_video_sdpram #(.AW(9), .DW(32)) u_lb_hi (.clk(clk), .we({4{bg_we || ld_lb_we || pt_hi}}),
-        .waddr(lb_waddr), .wdata(lb_wdata[63:32]), .raddr(lb_ra), .rdata(lb_rdata[63:32]));
+        .waddr(lb_waddr), .wdata(lb_wdata[63:32]), .raddr(lb_ra), .rdata(lb_q[63:32]));
+
+    wire lazy_ok, lazy;
 
     // --- pass sequencing ---
     wire start_bg, start_pl, start_mix, mix_first, fetching, ld_start, ld_pfb, ld_d, st_start, st_pfb, st_d;
     wire bg_done, pl_done, mix_done, ld_done, st_done;
     wire [31:0] pfb_addr, d_addr;
-    zm_video_pass u_pass (
+    zm_video_pass #(.OVERLAP(OVERLAP)) u_pass (
         .clk(clk), .rst(rst), .take(take), .op(cmd_op), .line(cmd_line), .mix(cmd_mix), .first(cmd_first),
         .fill(cmd_fill), .hold(cmd_hold), .keep(cmd_keep), .nopfb(cmd_nopfb),
         .vbase(vbase), .dbase(dbase), .pfb_addr(pfb_addr), .d_addr(d_addr), .busy(busy), .fetching(fetching),
         .start_bg(start_bg), .start_pl(start_pl), .start_mix(start_mix), .mix_first(mix_first),
         .bg_done(bg_done), .pl_done(pl_done), .mix_done(mix_done), .ld_start(ld_start), .ld_pfb(ld_pfb),
         .ld_d(ld_d), .ld_done(ld_done), .st_start(st_start), .st_pfb(st_pfb), .st_d(st_d), .st_done(st_done),
-        .lb_painted(pt_lo || pt_hi), .painted(painted), .done(pass_done));
+        .lazy_ok(lazy_ok), .lazy(lazy), .lb_painted(pt_lo || pt_hi), .painted(painted), .done(pass_done));
+
+    generate
+        if (OVERLAP / 2 % 2 != 0) begin : g_lazy
+            reg [LAZY_GW-1:0] gen = {LAZY_GW{1'b0}};
+            reg       real_due = 1'b1;  // the next fill paints: power-up, a reset, gen at its last
+            wire [7:0] tag = gen;       // zero-extended: the tags are 8 bits whatever LAZY_GW
+            wire [15:0] tag_q;
+            zm_video_sdpram #(.AW(9), .DW(16)) u_tag (.clk(clk),
+                .we({bg_we || ld_lb_we || pt_hi, bg_we || ld_lb_we || pt_lo}),
+                .waddr(lb_waddr), .wdata({tag, tag}), .raddr(lb_ra), .rdata(tag_q));
+            always @(posedge clk) begin
+                if (start_bg && fill) {gen, real_due} <= {(LAZY_GW + 1){1'b0}};
+                else if (lazy) gen <= gen + 1'b1;
+                if (rst) real_due <= 1'b1;
+            end
+            assign lazy_ok = !real_due && gen != {LAZY_GW{1'b1}};
+            assign lb_rdata = {tag_q[15:8] == tag ? lb_q[63:32] : fill_bg, tag_q[7:0] == tag ? lb_q[31:0] : fill_bg};
+        end else begin : g_eager
+            assign lazy_ok = 1'b0;
+            assign lb_rdata = lb_q;
+        end
+    endgenerate
 
     // --- background pass ---
     reg [8:0] line;
@@ -219,6 +256,8 @@ module zm_video_comp #(
     wire [31:0] rd_off = cop_busy ? {11'd0, cop_rd_off} : pl_rd_addr;
     assign rd_req_addr = cop_busy || fetching ? vbase + rd_off : rw_rd_addr;
     assign rd_req_len = cop_busy ? cop_rd_len : fetching ? pl_rd_len : rw_rd_len;
+    wire pp_paint_on;
+    wire [8:0] pp_front;
     zm_video_planepath u_pp (
         .clk(clk), .rst(rst), .latch(latch), .start(pl_go), .plane(plane), .wplane(take ? cmd_plane : plane),
         .py(line), .regs(regs), .cop_flick(cop_flick), .lb_we(cop_lb_we), .lb_val(cop_lb_val),
@@ -227,7 +266,30 @@ module zm_video_comp #(
         .rd_req_len(pl_rd_len), .rd_rsp_valid(!cop_busy && fetching && rd_rsp_valid), .rd_rsp_data(rd_rsp_data),
         .fb_we(fb_we), .fb_waddr(fb_waddr), .fb_wdata(fb_wdata), .fb_raddr(fb_raddr), .fb_rdata(fb_rdata),
         .pal_raddr(pal_raddr), .pal_rdata(pal_rdata), .lb_we_lo(pt_lo), .lb_we_hi(pt_hi), .lb_addr(pt_addr),
-        .lb_data(pt_data), .overflow(overflow));
+        .lb_data(pt_data), .paint_on(pp_paint_on), .lb_front(pp_front), .overflow(overflow));
+
+    // OVERLAP bit 0: the pairs the mixer may read while the plane paints. None until this pass's
+    // paint starts, then those below the painter's front, all once the plane path is done (a line
+    // with nothing of the plane is done without a paint), and all in a pass that is not a PLANE's.
+    // Registered: a clock late is only safer.
+    wire [9:0] mix_avail;
+    generate
+        if (OVERLAP % 2 != 0) begin : g_ovl_mix
+            reg ovl_on = 1'b0, ovl_all = 1'b0;
+            reg [9:0] avail_r = 10'd0;
+            always @(posedge clk) begin
+                if (take) {ovl_on, ovl_all} <= {1'b0, cmd_op != 3'd1};   // a MIX pass paints nothing
+                else begin
+                    if (pp_paint_on) ovl_on <= 1'b1;
+                    if (pl_done) ovl_all <= 1'b1;
+                end
+                avail_r <= take ? 10'd0 : ovl_all ? 10'd400 : ovl_on ? {1'b0, pp_front} : 10'd0;
+            end
+            assign mix_avail = avail_r;
+        end else begin : g_no_ovl
+            assign mix_avail = 10'd400;
+        end
+    endgenerate
 
     // --- row I/O and the plane mixer ---
     // --- WRITEBACK: the palettes out through the write port, which nothing else uses then ---
@@ -256,8 +318,8 @@ module zm_video_comp #(
         .wr_req_addr(rw_req_addr), .wr_req_len(rw_req_len), .wr_dat_valid(rw_dat_valid),
         .wr_dat_ready(!wb_busy && wr_dat_ready), .wr_dat(rw_dat),
         .wr_busy(wr_busy), .st_raddr(st_raddr), .st_lb_rdata(lb_rdata), .st_acc_rdata(acc_rdata));
-    zm_video_mix #(.TUBE(TUBE)) u_mix (
-        .clk(clk), .rst(rst), .start(start_mix), .first(mix_first), .busy(mix_busy), .done(mix_done),
+    zm_video_mix #(.TUBE(TUBE), .GATE(OVERLAP % 2)) u_mix (
+        .clk(clk), .rst(rst), .start(start_mix), .first(mix_first), .avail(mix_avail), .busy(mix_busy), .done(mix_done),
         .lb_raddr(mix_raddr), .lb_rdata(lb_rdata), .ld_we(ld_acc_we), .ld_addr(ld_addr), .ld_data(ld_acc_data),
         .st_raddr(st_raddr), .st_rdata(acc_rdata));
 endmodule
