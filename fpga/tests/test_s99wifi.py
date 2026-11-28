@@ -157,3 +157,23 @@ def test_no_dongle_at_boot_loads_the_driver_without_parking_anything(fake: Path)
     assert any(c.startswith("insmod") and "brcmfmac.ko" in c for c in calls(fake))
     assert not (fake / "insmod_saw_auth").exists() or (fake / "insmod_saw_auth").read_text() == ""
     assert (fake / "sys/bus/usb/devices/1-1.2/authorized").read_text().strip() == "1"
+
+
+def test_a_dongle_plugged_after_start_joins_at_the_next_look(fake: Path) -> None:
+    # R95: no dongle at boot, so start never joined; wlan0 then came, and waited MISS silent looks.
+    (fake / "run/joined").unlink()
+    (fake / "power_save").write_text("Power save: off\n")
+    run(fake, "tick")
+    assert sum(c.startswith("wpa_supplicant") for c in calls(fake)) == 1
+    assert "wlan0 came after start: joining" in syslog(fake)
+    run(fake, "tick")
+    assert sum(c.startswith("wpa_supplicant") for c in calls(fake)) == 1  # joined once, then watched
+
+
+def test_a_network_the_osd_joined_is_not_rejoined_by_the_late_dongle_rule(fake: Path) -> None:
+    (fake / "run/joined").unlink()
+    (fake / "run/osd.log").write_text("Successfully initialized wpa_supplicant\n")
+    os.utime(fake / "run/osd.log", (1, 1))  # an old OSD join, not one under way
+    (fake / "power_save").write_text("Power save: off\n")
+    run(fake, "tick")
+    assert not any(c.startswith("wpa_supplicant") for c in calls(fake))

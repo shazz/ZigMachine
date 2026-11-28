@@ -82,6 +82,7 @@ def make_fake(tmp_path: Path) -> Path:
     (tmp_path / "route").write_text("default via 192.168.0.1 dev wlan0\n192.168.0.0/24 dev wlan0\n")
     (tmp_path / "run").mkdir(mode=0o700)
     (tmp_path / "run/tick.at").write_text("")
+    (tmp_path / "run/joined").write_text("")  # S99wifi start joined at boot
     return tmp_path
 
 

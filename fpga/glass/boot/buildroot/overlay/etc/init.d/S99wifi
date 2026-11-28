@@ -69,6 +69,7 @@ join() {
     # cfg80211 keeps the setting for the next association, so it holds across rejoins.
     iw dev wlan0 set power_save off 2>/dev/null || log "power_save off refused"
     udhcpc -b -i wlan0 -p $RUN/udhcpc.pid >/dev/null 2>&1
+    touch $RUN/joined # a wlan0 the watchdog finds without it came up after start (a late dongle)
     return 0
 }
 
@@ -132,6 +133,12 @@ tick() {
     check_usb && return 0
     if ! have_wlan; then
         [ $held = 0 ] && lost "no wlan0"
+        return 0
+    fi
+    # R95: the dongle came after start (none at boot): join now, not after MISS silent looks. Not when
+    # the OSD has joined (osd.log): that network is glass's.
+    if [ ! -e $RUN/joined ] && [ ! -e $RUN/osd.log ]; then
+        join && log "wlan0 came after start: joining"
         return 0
     fi
     check_driver && return 0
