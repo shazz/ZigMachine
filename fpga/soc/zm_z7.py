@@ -26,7 +26,7 @@ from litex.soc.cores.clock import S7PLL
 from litex.soc.integration.builder import Builder
 from migen import ClockDomain, Module
 
-from soc import boards, openxc7, zm_board_mem, zm_timing
+from soc import boards, openxc7, zm_board_mem, zm_clock, zm_timing
 from soc.zigmachine_soc import PIX_CLK, ZigMachineSoC
 from soc.zm_blit_soc import add_blitter
 from soc.zm_hp import CPU_BASE, hp_interface
@@ -92,6 +92,8 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
     # TIMING (fpga/README.md "Timing under openXC7"): --sys-mhz, --comp-mhz, --cpu-netlist, the CDC constraints.
     sys_hz = int(getattr(args, "sys_mhz", SYS_CLK / 1e6) * 1e6)
     comp_hz = int(getattr(args, "comp_mhz", COMP_CLK / 1e6) * 1e6)
+    # Every clock an exact divide of one VCO, or the audio's rates and the firmware's are off (R85).
+    zm_clock.pll_exact(args.osc_hz, {"sys": sys_hz, "comp": comp_hz, "pix": PIX_CLK, "pix5x": 5 * PIX_CLK})
     # The Z7-Lite UART is on PS MIO (the ARM's), not PL pins: the console runs over USB-JTAG.
     audio = not getattr(args, "no_audio", False)
     sound = getattr(args, "sound_cpu", False)
