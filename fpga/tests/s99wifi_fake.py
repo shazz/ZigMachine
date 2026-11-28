@@ -37,7 +37,7 @@ ping)
 iw) [ "$4" = power_save ] && [ "$3" = get ] && cat "$FAKE/power_save" 2>/dev/null ;;
 dmesg) cat "$FAKE/dmesg" 2>/dev/null ;;
 logger) shift 2; echo "$*" >> "$FAKE/syslog" ;;
-insmod) [ -e "$FAKE/insmod_brings_wlan0" ] && mkdir -p "$FAKE/sys/class/net/wlan0" && echo 1 > "$FAKE/sys/class/net/wlan0/carrier" ;;
+insmod) cat "$FAKE/sys/bus/usb/devices/1-1.1/authorized" >> "$FAKE/insmod_saw_auth" 2>/dev/null; [ -e "$FAKE/insmod_brings_wlan0" ] && mkdir -p "$FAKE/sys/class/net/wlan0" && echo 1 > "$FAKE/sys/class/net/wlan0/carrier" ;;
 rmmod) [ "$1" = brcmfmac ] && rm -rf "$FAKE/sys/class/net/wlan0" ;;
 killall) [ "$2" = glass ] && [ -e "$FAKE/rebind_brings_wlan0" ] && mkdir -p "$FAKE/sys/class/net/wlan0" && echo 1 > "$FAKE/sys/class/net/wlan0/carrier" ;;
 sleep) [ "$1" = %s ] && touch "$FAKE/run/watch.stop" ;;

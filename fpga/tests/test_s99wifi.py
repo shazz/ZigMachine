@@ -136,3 +136,24 @@ def test_an_osd_join_under_way_and_a_forgotten_network_are_left_alone(fake: Path
     run(fake, "tick")
     run(fake, "tick")
     assert calls(fake) == []
+
+
+def test_a_dongle_on_the_bus_at_boot_is_held_off_while_the_driver_loads(fake: Path) -> None:
+    # R95: probed inside brcmfmac's own init, the dongle deadlocked insmod (rcS never ended on PEREGRINE).
+    shutil.rmtree(fake / "sys/class/net/wlan0")
+    (fake / "insmod_brings_wlan0").write_text("")
+    r = run(fake, "start")
+    assert r.returncode == 0, r.stderr
+    assert set((fake / "insmod_saw_auth").read_text().split()) == {"0"}  # every insmod ran with it parked
+    assert (fake / "sys/bus/usb/devices/1-1.1/authorized").read_text().strip() == "1"  # let back on after
+    assert (fake / "sys/bus/usb/devices/1-1.2/authorized").read_text().strip() == "1"  # the keyboard untouched
+
+
+def test_no_dongle_at_boot_loads_the_driver_without_parking_anything(fake: Path) -> None:
+    shutil.rmtree(fake / "sys/class/net/wlan0")
+    shutil.rmtree(fake / "sys/bus/usb/devices/1-1.1")
+    r = run(fake, "start")
+    assert r.returncode == 0, r.stderr
+    assert any(c.startswith("insmod") and "brcmfmac.ko" in c for c in calls(fake))
+    assert not (fake / "insmod_saw_auth").exists() or (fake / "insmod_saw_auth").read_text() == ""
+    assert (fake / "sys/bus/usb/devices/1-1.2/authorized").read_text().strip() == "1"

@@ -42,7 +42,16 @@ wait_wlan() {
 load_modules() {
     [ -f $KMOD/brcmfmac.ko ] || return 0
     echo $KMOD/modprobe > $PROC/sys/kernel/modprobe
+    # R95 (PEREGRINE, 28 Nov): a dongle already on the bus is probed INSIDE brcmfmac's init, and that
+    # probe's request for brcmfmac-wcc waits on the same init (30 s timeouts, forever): insmod never
+    # returns, rcS never ends, no getty. Held off the bus while the driver loads, it probes like a hot-plug.
+    parked=""
+    for d in $SYS/bus/usb/devices/*; do
+        [ "$(cat $d/idVendor 2>/dev/null)" = $BRCM_VENDOR ] || continue
+        echo 0 > $d/authorized 2>/dev/null && parked="$parked $d"
+    done
     for m in cfg80211 brcmutil brcmfmac; do insmod $KMOD/$m.ko 2>/dev/null; done
+    for d in $parked; do echo 1 > $d/authorized 2>/dev/null; done
 }
 
 join() {
