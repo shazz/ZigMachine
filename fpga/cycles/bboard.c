@@ -44,6 +44,9 @@ void board_beat(uint32_t frames) { *(volatile uint32_t*)CSR_GLASS_CART_BEAT_ADDR
 #define ZM_SYS_MHZ 100u
 #endif
 
+_Static_assert(SYSCLK_FROM_TOP > DESK_REZ_FROM_TOP && SYSCLK_FROM_TOP <= KOS_DRIVE_FROM_TOP - KOS_DRIVE_WORDS * 4,
+               "the clock word is not in the gap between the desk word and the C: block");
+
 #ifdef ZM_CLOCK_MEASURED
 static uint32_t g_clock_n; /* 0 until measured */
 

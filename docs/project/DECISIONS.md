@@ -773,6 +773,7 @@ ABI rather than a Zig API, apps in any language sit on it.
 **Consequences:**
 - Only carts that import it are affected, and an older disk has no such import.
 - The browser's `performance.now()` is coarsened to about 0.1 ms without cross-origin isolation. That is fine for an 8 ms budget, but not for timing a single pixel.
+- (28 Nov 2026, R85) The board's clock is no longer a compile-time 100 MHz: the board image times two VBLs at boot (`fpga/cycles/bclock.h`; pix and sys come from one PLL, so sys = 1000/N MHz exactly) and divides by it, so one image is right on KESTREL's 100 MHz and on a faster PEREGRINE bitstream. An off-grid clock traps (`CART_STATE` code `0xC2....`, no VBL `0xC1....`); `ZM_SYS_MHZ` still fixes it for an off-grid bitstream.
 
 ## 2026-10-10 — One local change to the vendored Musashi: no per-instruction register save
 
