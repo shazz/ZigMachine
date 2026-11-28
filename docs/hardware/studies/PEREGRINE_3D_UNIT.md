@@ -105,6 +105,8 @@ collect 3.1 Mc + fill 1.6 Mc of the cart's 4.9 Mc) and the real Virtua Racing tr
 ## Open questions for Matt
 
 1. S3's shape: one VU, or two (a VU0-like sync macro mode + a VU1-like async unit, as on the PS2)?
+   **Matt 28 Nov: two VUs** ("we have also our 2 VUs"): a VU0-like unit in sync with ZIGGY (macro mode) and a
+   VU1-like async unit on a descriptor queue feeding S2. Queued after the f64 FPU (R85 improvement order).
 2. S3's ISA: its own microcode, or RISC-V + ZM-X so the existing toolchain just works?
 3. A study with OOC synth LUT numbers per scenario on the xc7z020 (Opus, after racer M4)?
 
