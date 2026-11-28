@@ -95,6 +95,15 @@ Per vertex S4 is ~10-30x faster than S3. At our polygon counts that gap mostly d
   KESTREL (vertex count, transform, collect, fill). Transform under ~20 % of the frame: S3, with S2 the priority.
   Transform dominating even with S1: S4 (or S4-lite) earns its rigidity.
 
+## Local memory in the pipeline (Matt 28 Nov: "good usage of brams")
+
+DDR latency on random access is the limit (ZIGGY ld.miss ~30 cycles, texels random), not bandwidth. Of the 7020's
+~95 free RAMB36 (~380 KB, shared with the ZIGGY/BARD caches and FRESCO's line buffers), the 3D pipeline takes
+about 80: two VU scratchpads 2 x 32 KB (vertices, matrices, UVs, lights; DMA bursts, double-buffered), CHISEL
+texture memory 128 KB as EXPLICIT texture pages the cart uploads (PS1/GS style; a 16-32 KB texture cache only as
+the fallback), and an on-chip z-buffer 320x200 x 16 bit = 128 KB (640x400 would need tiling: out of scope).
+Sized after phase A measures the fill's split (texel fetch / pixel write / z) on the racer.
+
 ## The yardstick
 
 Kestrel Racing's per-stage counters (transform / sort / fill; R82). The oval no longer separates the scenarios:
