@@ -4,9 +4,25 @@ PEREGRINE is the next ZigMachine console: the same machine on a **Zynq 7020** (M
 ordered 14 Nov 2026, about six weeks away), named after the fastest falcon. Against the 7010:
 ~53,200 LUTs vs 17,600, 220 DSP vs 80, ~2.3x the block RAM, the same dual Cortex-A9.
 
-**Nothing here is planned yet** (Matt, 14 Nov: "nothing to plan for now"). It is a list to grow
-until the board arrives, ordered by what KESTREL suffered most from. Add ideas as they come, with
-who/when and the KESTREL evidence behind them.
+The list started on 14 Nov ("nothing to plan for now"), ordered by what KESTREL suffered most from.
+**The board arrived on 28 Nov** and runs KESTREL's software (docs/hardware/boards/PEREGRINE.md); the
+ideas below now feed the improvement order in ROADMAP R85. Add ideas as they come, with who/when and
+the KESTREL evidence behind them.
+
+## Where it stands (28 Nov)
+
+| Order | Improvement (Matt 28 Nov: "1, 3 then 4", then f64, the two VUs) | Ideas below | State |
+|---|---|---|---|
+| 1 | Sys clock above 100 MHz | 1 | 111.1 MHz on the card (R97: +11 % CPU, ~+6 % DDR-bound, ~+2 % planes); 125 parked |
+| 2 | ZIGGY D$ beyond 16 KB + packed SIMD in ZM-X | 1, 2 | in progress (feat/peregrine-ziggy) |
+| 3 | A cheaper FRESCO plane (row accumulated on chip: ~60 % of a later layer is DDR row I/O) | 3 | brief ready |
+| 4 | f64 in hardware on ZIGGY (VexRiscv FpuPlugin withDouble) | 1 | brief ready |
+| 5 | The two VUs (VU0-like sync + VU1-like async) with CHISEL triangle setup | 2 | study: docs/hardware/studies/PEREGRINE_3D_UNIT.md |
+| 6 | CHISEL shadow-darken op (Kestrel Racing) | 2 | queued |
+| 7 | 125 MHz (R97) | 1 | parked |
+
+Board facts from day 1: the ARM is 666.7 MHz (the -1 grade; the chip's marking shows no grade, so no
+-2 gamble); USB host works (keyboard, mouse, floppy, the Wi-Fi dongle after R95's fix).
 
 ## 0. The rule: compatible first
 
@@ -64,3 +80,5 @@ The sb_spike measured why: the PSP lights and blends textured triangles for free
 ## Log
 
 - 14 Nov 2026 (Matt + Claude): first list; name PEREGRINE (GYRFALCON "too similar").
+- 28 Nov 2026 (Matt + Claude): the board arrived; KESTREL's card and SoC run on it (day-1 checklist all
+  green); the improvement order above; two VUs decided; 111.1 MHz kept.
