@@ -94,10 +94,14 @@ the per-frame flush on; refills a frame after 60 boot frames, 300 frames; a refi
 | racer | 49,629 | 2,296 | 1,256 | 1,182 | 1,179 | 1,145 |
 | polkadots | 38,699 | 1,444 | 1,227 | 1,212 | 1,210 | 1,202 |
 | rno_natrium | 86,740 | 1,612 | 1,016 | 1,003 | 1,001 | 995 |
-| ziggy | 59,697 | 16,014 | 779 | 548 | 629 | 548 |
+| ziggy (ROTO 128, its first scene) | 59,287 | 41,424 | 800 | 545 | 630 | 544 |
 | chisel_v2, obj, mpp_truecolor, union_beatdis, lockbuster2, falcon_ays, replicants_emlyn | < 11,200 | <= 237 | <= 212 | | | <= 198 |
 
-So the real carts gain at most ~500 refills a frame (racer, ziggy: ~0.02 Mc of a 1.67 Mc frame); sb_spike and
+badapple, badapple_poly and stniccc did not run in the host's default (11-13 loads a frame: they wait for a disk
+or a key), and obj (1,465) and falcon_ays (854) show only their first, light scene; ziggy's D4 count moves with the
+rotation (14,274 over frames 600-1200), its D16w2+ counts stay a few hundred.
+
+So the real carts gain at most ~250 refills a frame (ziggy ~255, racer ~75-110: ~0.01 Mc of a 1.67 Mc frame); sb_spike and
 skystrike stream and no cache holds them. Without the per-frame flush (`--no-flush`) the bigger caches would keep
 more (rno_natrium D16w2 910 -> D64w4 6, polkadots 1,109 -> 14): the flush, not the size, is what caps the D$ there.
 The model leaves out the wasm2c C stack, the machine and ROM modules and the firmware, and its victim is random.
@@ -144,13 +148,19 @@ is BARD's (ZmSnd decode -> execute), not ZIGGY's. At 111.1 MHz (the card's clock
 +0.111 ns, its worst path ZIGGY's I$ fetch) the recommended variant closes with +0.121 ns: worst ZIGGY's FPU
 scoreboard (whose cone runs through the D$'s stall logic), then the audio mixer (+0.131), then the I$ fetch
 (+0.194, better than the card's). Through ZM-X v2's logic the worst path has +0.495 ns, to the register file
-+0.526, from the D$ +0.526 (`report_timing` on the routed checkpoint). Like the card's own 111.1 bit it is under the
-+0.2 bar: a seed or `fit_timing` sweep comes before it replaces the card's.
++0.526, from the D$ +0.526 (`report_timing` on the routed checkpoint). The +0.121 path starts at writeback's
+FPU_FORKED and runs through the D$'s stage-hold and way RAM enables (the ways' tag and data enables, four of each
+now) into the FPU commit and its scoreboard: the stall network, which a 4-way D$ loads more, not the way-hit or
+data mux. One seed, and no D16w2 run at 111.1 to separate the D$ from noise. It is under the +0.2 bar, like the
+card's own 111.1 bit: that bit is marked below-bar in prototypes/peregrine_day1/ziggy/, and a seed or `fit_timing`
+sweep (or v2 alone on D16w2, the fallback, which keeps two ways) comes before it replaces the card's.
 
 ### Board plan (for Matt: the lead uploads, the OSD is read)
 
-1. Upload `zigmachine_r85_d32w4_zmx2_111mhz.bit` (or the 100 MHz one) to PEREGRINE's card, with a system image
-   from this branch (table 1.29; the cart images need no rebuild for step 2). Boot log: `ZM ZMX 1` and `ZM ZMX2 1`.
+1. Upload `zigmachine_r85_d32w4_zmx2_100mhz.bit` (+0.548 ns) or the below-bar `_111mhz` one to PEREGRINE's card.
+   Step 2 runs on the card's current system image and carts (they need neither v2 nor table 1.29). For the
+   `ZM ZMX2 1` boot line, a system image from this branch (table 1.29) is needed, and at 111.1 MHz also
+   feat/peregrine-sysclk's firmware half (474ce09e: the firmware measures sys, glass scales by it): merge both first.
 2. Regression and the D$, against the card's 111.1 bit, OSD fps (or `fpga/tools/board_fps.py`), the same scene
    each time: ZIGGY (ROTO 256 and VOXEL: the 64 KiB classes, expect a few % better), RNO Natrium, Kestrel
    Racing's bench lap, sb_spike, polkadots, skystrike (expect equal: the model says they stream). Any drop is a bug.
