@@ -103,3 +103,9 @@ def test_ziggy_core_names_peregrines_d_cache_and_zmx2_cores() -> None:
 def test_ziggy_core_refuses_a_geometry_with_no_netlist(kib: int, ways: int) -> None:
     with pytest.raises(BoardSocError, match="no netlist"):
         board_soc.ziggy_core(kib, ways)
+
+
+def test_peregrines_ziggy_candidate_moves_only_the_cart_core() -> None:
+    z = board_soc.PEREGRINE_ZIGGY
+    assert z == dataclasses.replace(board_soc.KESTREL_V13_ASTRO, cpu_core="VexRiscv_I16w2D32w4SealFpuZmx2E.v")
+    assert board_soc.PEREGRINE_ZIGGY_SYS111 == dataclasses.replace(z, sys_mhz=board_soc.PEREGRINE_SYS111.sys_mhz)

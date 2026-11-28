@@ -106,3 +106,8 @@ KESTREL_V13_ASTRO: Final = replace(KESTREL_V13, astro=True, vivado_directives="f
 # 111.1 MHz, N = 8 is 125 (= comp: soc/zm_z7.py Z7CRG then makes them ONE clock). 112.5 is not on it.
 PEREGRINE_SYS111: Final = replace(KESTREL_V13_ASTRO, sys_mhz=1000 / 9)
 PEREGRINE_SYS125: Final = replace(KESTREL_V13_ASTRO, sys_mhz=125.0)
+
+# PEREGRINE's ZIGGY (R85 improvement 3, 28 Nov; docs/hardware/boards/PEREGRINE.md): D$ 32 KiB 4-way + ZM-X v2, at
+# 100 MHz (sys WNS +0.548) and at the card's 111.1 MHz (+0.121). Not the release until the board plan passes.
+PEREGRINE_ZIGGY: Final = replace(KESTREL_V13_ASTRO, cpu_core=ziggy_core(32, 4, zmx2=True))
+PEREGRINE_ZIGGY_SYS111: Final = replace(PEREGRINE_ZIGGY, sys_mhz=1000 / 9)
