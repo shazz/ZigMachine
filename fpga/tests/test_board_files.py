@@ -17,7 +17,7 @@ sys.path.insert(0, str(FPGA / "tools"))
 import board_xdc
 from host_make import make_host
 
-from soc import boards
+from soc import boards, zm_z7
 
 BOARD = boards.current()
 
@@ -50,6 +50,11 @@ def test_the_release_soc_generates_for_the_boards_part(tmp_path: Path) -> None:
     tcl = (tmp_path / "gateware/platform_z7.tcl").read_text()
     assert f"-part {BOARD.device}" in tcl
     assert str(BOARD.soc.cpu_netlist) in tcl and str(BOARD.soc.sound_netlist) in tcl
+    # KESTREL's card's SoC: ASTROLABE's mailbox where glass serves it, and the table's placer.
+    csr = (tmp_path / "csr.csv").read_text()
+    assert ("memory_region,zm_astro,0x94000000,4096,io" in csr) == BOARD.soc.astro
+    placer = zm_z7.DIRECTIVES[BOARD.soc.vivado_directives]["vivado_place_directive"]
+    assert f"place_design -directive {placer}" in tcl
 
 
 def test_an_unknown_board_in_the_environment_stops_the_soc_generator() -> None:

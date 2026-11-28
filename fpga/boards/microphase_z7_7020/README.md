@@ -28,8 +28,10 @@ constrained, so the SoC (which uses neither header) is unaffected.
 ## Building
 
 - `make BOARD=peregrine bitstream`: the release SoC with Vivado into `build/peregrine/release/`. The SoC
-  parameters are `soc/boards.py` `Board.soc` (R41 B2): PEREGRINE starts with KESTREL's v1.3 set
-  (`soc/board_soc.py` `KESTREL_V13`), so its first bitstream is KESTREL's SoC on the bigger chip.
+  parameters are `soc/boards.py` `Board.soc` (R41 B2): PEREGRINE starts with exactly what KESTREL's card
+  runs (`soc/board_soc.py` `KESTREL_V13_ASTRO`: v1.3 + ASTROLABE's mailbox, placed with `fit`), so its
+  first bitstream is KESTREL's SoC on the bigger chip. The 24 Nov bitstream below was v1.3 WITHOUT the
+  mailbox (`KESTREL_V13`, `fit_timing`); the 28 Nov one is the board's SoC.
 - `make BOARD=peregrine bringup`: blink, the HDMI test pattern and the OSD test, with Vivado
   (`boards/bringup.mk`) into `build/peregrine/bringup/<top>/<top>.bit`.
 - `make test-board BOARD=peregrine`: the board's checks without hardware (XDC, release SoC, card tool);

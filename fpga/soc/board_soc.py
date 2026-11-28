@@ -12,7 +12,7 @@ number of FRESCO planes and its line buffers, CHISEL's internal options, the 32 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
 
@@ -38,6 +38,7 @@ class SocParams:
     sys_mhz: float = 100.0  # ZIGGY and the bus
     comp_mhz: float = 125.0  # FRESCO's compositor
     vivado_directives: str = "fit_timing"  # the place/route set the board closes timing with
+    astro: bool = False  # ASTROLABE's mailbox (soc/zm_astro.py): one RAMB36 + ~164 LUT, glass serves it
 
     def __post_init__(self) -> None:
         if self.ziggy_reads not in READS:
@@ -68,6 +69,7 @@ class SocParams:
             "sys_mhz": self.sys_mhz,
             "comp_mhz": self.comp_mhz,
             "vivado_directives": self.vivado_directives,
+            "astro": self.astro,
         }
 
 
@@ -78,3 +80,9 @@ KESTREL_V13: Final = SocParams(
     cpu_core="VexRiscv_I16w2D16w2SealFpuZmxE.v",
     sound_core="VexRiscv_SndNdD16Dyn8Sx.v",
 )
+
+# What KESTREL's card has run since 14 Nov 2026 (zigmachine.bit md5 19e0a36a, prototypes/kestrel_astro/,
+# commit 1b557315): v1.3 plus ASTROLABE's mailbox, placed with `fit` because v1.3's fit_timing could not
+# place the mailbox's FFs at 100 % slices (that build's vivado_fit_timing_FAILED_place.log). Its CSR map
+# and Vivado script are what this table elaborates (28 Nov, tests/test_board_soc.py).
+KESTREL_V13_ASTRO: Final = replace(KESTREL_V13, astro=True, vivado_directives="fit")
