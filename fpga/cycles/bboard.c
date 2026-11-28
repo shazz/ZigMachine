@@ -11,7 +11,10 @@
 
 #include "board.h"
 #include "bboard.h"
+#include "bclock.h"
 #include "bmicros.h"
+#include "glass_cart.h"
+#include "glass_map.h"
 
 static int uart_putc(char c, FILE* f) {
     (void)f;
@@ -32,8 +35,44 @@ void board_state(uint32_t state) { *(volatile uint32_t*)CSR_GLASS_CART_STATE_ADD
 
 void board_beat(uint32_t frames) { *(volatile uint32_t*)CSR_GLASS_CART_BEAT_ADDR = frames; }
 
-#ifndef ZM_SYS_MHZ
-#define ZM_SYS_MHZ 100u /* every board bitstream runs sys at 100 MHz (soc/zm_z7.py --sys-mhz) */
+/* The cart's clock divides the cycle counter by the sys clock: ZM_SYS_MHZ when the build names
+ * it (the sim's 100; the 80 MHz FPU test bitstream), else, on the board, the N of sys = 1000/N MHz
+ * that board_clock_boot measures (bclock.h, R85: one image for KESTREL's and PEREGRINE's clocks). */
+#if !defined(ZM_SYS_MHZ) && defined(ZM_BOARD)
+#define ZM_CLOCK_MEASURED 1
+#elif !defined(ZM_SYS_MHZ)
+#define ZM_SYS_MHZ 100u
+#endif
+
+#ifdef ZM_CLOCK_MEASURED
+static uint32_t g_clock_n; /* 0 until measured */
+
+/* The cycle counter when FRAME next changes, from frame `f`; traps on no VBL (a stopped scanout). */
+static uint32_t next_vbl(uint32_t f) {
+    uint32_t t0 = board_cycles();
+    while (*(volatile uint32_t*)CSR_ZMV_FRAME_ADDR == f) {
+        if (board_cycles() - t0 > BCLOCK_TIMEOUT) board_finish((int)BCLOCK_TRAP_NO_VBL);
+    }
+    return board_cycles();
+}
+
+void board_clock_boot(void) {
+    volatile uint32_t* f = (volatile uint32_t*)CSR_ZMV_FRAME_ADDR;
+    (void)next_vbl(*f); /* the first whole frame starts at an edge */
+    uint32_t f0 = *f, t0 = board_cycles(), t1 = t0;
+    for (uint32_t i = 0; i < BCLOCK_FRAMES; i++) t1 = next_vbl(f0 + i);
+    uint32_t n = bclock_divider(t1 - t0, BCLOCK_FRAMES);
+    if (n == 0) board_finish((int)(BCLOCK_TRAP_OFF_GRID | (((t1 - t0) / BCLOCK_FRAMES / 1000u) & 0xFFFFu)));
+    g_clock_n = n;
+    *(volatile uint32_t*)(CART_CPU_BASE + DDR_CART_BYTES - SYSCLK_FROM_TOP) = SYSCLK_TAG | n; /* for glass */
+}
+
+static uint32_t board_clock_n(void) {
+    if (g_clock_n == 0) board_clock_boot(); /* a caller before boot(): measure there and then */
+    return g_clock_n;
+}
+#else
+void board_clock_boot(void) {}
 #endif
 
 /* The cycle counter is 32 bits and wraps every 43 s at 100 MHz: its deltas go into 64 bits,
@@ -44,7 +83,11 @@ uint32_t board_micros(void) {
     uint32_t now = board_cycles();
     total += (uint32_t)(now - last);
     last = now;
+#ifdef ZM_CLOCK_MEASURED
+    return bclock_micros(total, board_clock_n());
+#else
     return (uint32_t)(total / ZM_SYS_MHZ);
+#endif
 }
 
 void board_finish(int code) {

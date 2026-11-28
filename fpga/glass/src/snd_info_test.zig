@@ -115,9 +115,9 @@ test "an old mailbox, a block mid-update, and a name with bytes the OSD cannot s
 }
 
 test "the load is the render's share of real time" {
-    try std.testing.expectEqual(@as(?u64, 100), snd_info.loadPct(1_666_667, 735)); // a whole 60 Hz frame of the sys clock
-    try std.testing.expectEqual(@as(?u64, 50), snd_info.loadPct(1_666_667, 1470));
-    try std.testing.expectEqual(@as(?u64, null), snd_info.loadPct(5, 0));
+    try std.testing.expectEqual(@as(?u64, 100), snd_info.loadPct(1_666_667, 735, mc.SND_CLOCK_HZ)); // a whole 60 Hz frame of the sys clock
+    try std.testing.expectEqual(@as(?u64, 50), snd_info.loadPct(1_666_667, 1470, mc.SND_CLOCK_HZ));
+    try std.testing.expectEqual(@as(?u64, null), snd_info.loadPct(5, 0, mc.SND_CLOCK_HZ));
 }
 
 test "the SNDH mode: a switch the firmware published, else what the load left" {

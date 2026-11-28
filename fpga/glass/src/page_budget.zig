@@ -19,8 +19,6 @@ pub const View = struct {
     missed: ?u32 = null,
 };
 
-pub const CELL: u32 = budget.FRAME_60 / 15;
-
 pub fn draw(o: *osd.Osd, v: *const View) void {
     o.line(0, " FRAME BUDGET   live  Esc", true);
     const s = v.avg orelse {
@@ -61,9 +59,10 @@ pub fn barText(buf: *[osd.BODY_W]u8, s: budget.Sample) void {
     var at: usize = 0;
     const parts = [_]struct { u8, u32 }{ .{ 'C', s.cart }, .{ 'F', s.fresco }, .{ 'H', s.hbl }, .{ 'o', s.other }, .{ '.', s.idle } };
     var used: u64 = 0;
+    const cell = s.frame60 / 15; // a fifteenth of the frame, in this clock's cycles
     for (parts) |part| {
         used += part[1];
-        const end: usize = @intCast(@min(osd.BODY_W, (used + CELL / 2) / CELL));
+        const end: usize = @intCast(@min(osd.BODY_W, (used + cell / 2) / cell));
         while (at < end) : (at += 1) buf[at] = part[0];
     }
 }

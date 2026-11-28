@@ -5,6 +5,7 @@
 const std = @import("std");
 const mc = @import("map_cart.zig");
 const bus = @import("bus.zig");
+const sysclk = @import("sysclk.zig");
 
 pub const State = enum {
     no_cart, // nothing running: the mailbox is the last cart's
@@ -28,6 +29,7 @@ pub const Info = struct {
     samples: u32 = 0,
     peak_cycles: u32 = 0,
     peak_samples: u32 = 0,
+    sys_hz: u32 = mc.SND_CLOCK_HZ, // the clock the cycles count in (sysclk.zig, R85)
     name_buf: [mc.SND_NAME_MAX + 1]u8 = undefined,
     name_len: usize = 0,
 
@@ -46,7 +48,11 @@ pub fn read(ddr: bus.Ddr) Info {
     for (0..TRIES) |_| {
         const seq = ddr.words[at + mc.SI_SEQ];
         for (&w, 0..) |*x, i| x.* = ddr.words[at + i];
-        if (seq & 1 == 0 and ddr.words[at + mc.SI_SEQ] == seq) return decode(&w);
+        if (seq & 1 == 0 and ddr.words[at + mc.SI_SEQ] == seq) {
+            var info = decode(&w);
+            info.sys_hz = sysclk.hz(sysclk.read(ddr));
+            return info;
+        }
     }
     return .{ .state = .busy };
 }
@@ -79,9 +85,9 @@ pub fn decode(w: *const [mc.SND_INFO_WORDS]u32) Info {
 
 /// The players' share of real time, in percent (100 = the CPU did nothing else): of a second of
 /// renders for SI_CYCLES (the firmware's window), of one render for the peak.
-pub fn loadPct(cycles: u32, samples: u32) ?u64 {
+pub fn loadPct(cycles: u32, samples: u32, sys_hz: u32) ?u64 {
     if (samples == 0) return null;
-    return @as(u64, cycles) * mc.SND_RATE_HZ * 100 / (@as(u64, samples) * mc.SND_CLOCK_HZ);
+    return @as(u64, cycles) * mc.SND_RATE_HZ * 100 / (@as(u64, samples) * sys_hz);
 }
 
 const COLS = 32; // osd.COLS: a longer line is clipped
@@ -117,20 +123,20 @@ pub fn okLoad(w: *std.Io.Writer, i: *const Info, peak: bool) void {
     if (i.player == mc.PLAYER_NONE) return idle(w, i, peak);
     player(w, i);
     if (!i.started) return w.writeAll(" waiting") catch {}; // not started: short enough for 30 columns
-    const cur = loadPct(i.cycles, i.samples) orelse return;
+    const cur = loadPct(i.cycles, i.samples, i.sys_hz) orelse return;
     w.print(" {d}%", .{cur}) catch {};
     if (!peak) return;
-    if (loadPct(i.peak_cycles, i.peak_samples)) |pk| w.print("/{d}%", .{pk}) catch {};
+    if (loadPct(i.peak_cycles, i.peak_samples, i.sys_hz)) |pk| w.print("/{d}%", .{pk}) catch {};
 }
 
 /// No player named: "idle", and a render load still published is bracketed ("idle (80%)"),
 /// never run on after the word.
 fn idle(w: *std.Io.Writer, i: *const Info, peak: bool) void {
     w.writeAll("idle") catch {};
-    const cur = loadPct(i.cycles, i.samples) orelse return;
+    const cur = loadPct(i.cycles, i.samples, i.sys_hz) orelse return;
     if (cur == 0) return;
     w.print(" ({d}%", .{cur}) catch {};
-    if (peak) if (loadPct(i.peak_cycles, i.peak_samples)) |pk| w.print("/{d}%", .{pk}) catch {};
+    if (peak) if (loadPct(i.peak_cycles, i.peak_samples, i.sys_hz)) |pk| w.print("/{d}%", .{pk}) catch {};
     w.writeAll(")") catch {};
 }
 

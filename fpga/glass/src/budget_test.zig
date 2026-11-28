@@ -79,3 +79,15 @@ test "the page: numbers, planes, headroom at 60 fps, and an over-budget frame sa
     o.dump(&dump);
     try std.testing.expect(std.mem.indexOf(u8, &dump, "60 fps: over by 0.13 Mc") != null);
 }
+
+test "on a faster sys clock the frame holds more cycles: the same work is a smaller share (R85)" {
+    var fast = RNO;
+    fast.sys_n = 9; // 111.1 MHz: 1.85 Mc a 60 Hz frame
+    const s = budget.sample(&fast).?;
+    try std.testing.expectEqual(@as(u32, 1_851_852), s.frame60);
+    try std.testing.expectEqual(@as(u32, 60), budget.percent(s)); // 1.10 Mc of 1.85 (59.5 %)
+    try std.testing.expectEqual(@as(i64, 1_851_852 - (952_947 - 546_827) - (1_649_229 - 686_334 - 952_947)), s.headroom());
+    var b: [osd.BODY_W]u8 = undefined;
+    page.barText(&b, s);
+    try std.testing.expectEqual(@as(usize, 6), std.mem.count(u8, &b, "C")); // 0.69 Mc in cells of 0.123 Mc
+}
