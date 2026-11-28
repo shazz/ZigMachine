@@ -21,6 +21,17 @@ the KESTREL evidence behind them.
 | 6 | CHISEL shadow-darken op (Kestrel Racing) | 2 | queued |
 | 7 | 125 MHz (R97) | 1 | parked |
 
+## The studies (23-24 Nov), where they live
+
+| Topic | Where |
+|---|---|
+| The 3D unit S0-S4: the VUs as RISC-V + ZM-X (S3) vs custom fixed T&L (S4) vs a GTE-style ZM-X variant; CHISEL as the rasterizer (S2); Aura for Laura as the dream target | `docs/hardware/studies/PEREGRINE_3D_UNIT.md` |
+| Sound: many BARD cores and a stronger BARD (FPU, bigger D$), no hard sound chips | ROADMAP R84 |
+| The LUT budget: FRESCO, the 3D unit, f64, ZIGGY (packed SIMD, D$/prefetch, no RVV) | ROADMAP R85 |
+| The embedded ST (PS2-with-a-PS1 style): fx68k + MiSTer's ST chipset (shifter/MMU, blitter, YM, MFP), ~10-15k LUT, its screen as a FRESCO plane | ROADMAP R86 |
+| USB audio out (KTMicro dongle) | ROADMAP R88 |
+| Board bring-up, the boot chain, the sys-clock sweep | `docs/hardware/boards/PEREGRINE.md` |
+
 Board facts from day 1: the ARM is 666.7 MHz (the -1 grade; the chip's marking shows no grade, so no
 -2 gamble); USB host works (keyboard, mouse, floppy, the Wi-Fi dongle after R95's fix).
 
