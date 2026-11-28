@@ -2,9 +2,11 @@
 """Bake the Aurora boot screen's data (cart 161 `aurora_boot`, the board's power-on boot). See docs/boot/AURORA_BOOT.md.
 
   uv run --with numpy --with pillow python tools/boot/aurora_bake.py [--cache FILE] [--out DIR] [--font FILE]
-      [--zx0pack zig-out/bin/zx0pack] [--frames N] [--window --out DIR]
+      [--zx0pack zig-out/bin/zx0pack] [--frames N] [--window --out DIR] [--bird kestrel|peregrine]
       (--frames: N aurora frames + the closing dark one, for tests; --window: the 320x200 window of G2, the boot
-       until 27 Nov, never into the boot's assets: it needs --out)
+       until 27 Nov, never into the boot's assets: it needs --out; --bird peregrine: the PEREGRINE board's boot,
+       cart 169, the lab's stooping falcon and the name "Peregrine", everything else KESTREL's: it writes only the
+       bird's files into aurora_boot/peregrine/ and refuses a sky, aurora or sound that differ from aurora_boot/'s)
 
 Writes the whole asset set for the whole 400x280 raster (the boot since variant H) to
 apps/zig/assets/screens/aurora_boot/ (aurora_set.py lists the files). Two deviations
@@ -53,13 +55,16 @@ def load_or_render(p, cleaned, cache, frames):
     return base_q, light
 
 
-def bake(settings, photo, out, zx0pack, frames=None, sound=None, cache=None, font=FONT):
+BIRDS = {"kestrel": "KESTREL", "peregrine": "PEREGRINE"}  # --bird -> the lab's `bird` (aurora_falcon.pose)
+
+
+def bake(settings, photo, out, zx0pack, frames=None, sound=None, cache=None, font=FONT, bird="kestrel", shared=None):
     if not Path(font).exists():  # before minutes of rendering: a missing font is an error, never a blank name
         raise WordError(f"wordmark font not found at {font} (local only, see font_christmas_shine/SOURCE.txt; --font)")
-    p = dict(load_settings(settings), edge=EDGE)
+    p = dict(load_settings(settings), edge=EDGE, bird=BIRDS[bird])  # Matt's settings name KESTREL: only the bird changes
     stars, cleaned = extract(resize_cover(photo), p["starThr"], band=(p["bandTop"], p["bandBot"]))
     base_q, light = load_or_render(p, cleaned, cache, frames)
-    return aset.bake_set(p, stars, (cleaned, base_q, light), out, zx0pack, sound, Path(font), WORD_SCALE)
+    return aset.bake_set(p, stars, (cleaned, base_q, light), out, zx0pack, sound, Path(font), WORD_SCALE, shared)
 
 
 def main(argv=None):
@@ -72,14 +77,17 @@ def main(argv=None):
     ap.add_argument("--zx0pack", default=str(ROOT / "zig-out/bin/zx0pack"))
     ap.add_argument("--frames", type=int, default=None, help="aurora frames to render (default: all)")
     ap.add_argument("--font", default=str(FONT), help="the wordmark's font (local only; a worktree passes the main checkout's)")
+    ap.add_argument("--bird", choices=sorted(BIRDS), default="kestrel", help="kestrel: cart 161; peregrine: cart 169")
     ap.add_argument("--cache", default=None, help="a .npz of the rendered light (edge 0.15): reused if present, else written")
     a = ap.parse_args(argv)
     if a.window and not a.out:  # the cart plays the whole raster: a window set in its assets would break the boot
         ap.error("--window needs --out (the boot's assets are the whole raster's)")
     if not a.window:
         ac.set_screen(*ac.FULL)
-    out = a.out or str(ASSETS / "aurora_boot")
-    ref = bake(a.settings, a.photo, out, a.zx0pack, a.frames, a.sound, a.cache, a.font)
+    peg = a.bird == "peregrine"
+    out = a.out or str(ASSETS / ("aurora_boot/peregrine" if peg else "aurora_boot"))
+    shared = str(ASSETS / "aurora_boot") if peg and not a.window and a.frames is None else None  # tests bake a short film
+    ref = bake(a.settings, a.photo, out, a.zx0pack, a.frames, a.sound, a.cache, a.font, a.bird, shared)
     print(json.dumps(dict(sizes=ref["sizes"], stats=ref["stats"]), indent=1))
     return 0
 

@@ -5,10 +5,10 @@
 // the list, that the borders show the sky and the stars that fly through them, and adds three mutants.
 import { readFile } from "node:fs/promises";
 import { makeDrive } from "./scene_hash_disk.mjs";
+import { DISK } from "./aurora_boot_bird.mjs"; // the bake's own disk (both carry the same AURORA.MSK)
 
 const REG_FB_MODE = 0x54, REG_FB_COPPER = 0x78, OFF_VRAM = 0x1100, FB_MODE_TC_FULL = 6, FB_MODE_OVERSCAN = 4;
 const W = 400, H = 280, BX = 40, BY = 40; // the raster and its borders (the 320x200 window starts at 40, 40)
-export const DISK = "site/carts/demo-aurora_boot.zmd";
 export const MUTANTS = ["window", "shut", "baddisk"];
 
 const inBorder = (x, y) => x < BX || x >= W - BX || y < BY || y >= H - BY;

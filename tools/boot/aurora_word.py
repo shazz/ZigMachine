@@ -1,4 +1,4 @@
-"""The wordmark of variants F / G: "Kestrel" in Matt's script font, baked to an anti-aliased coverage image.
+"""The wordmark of variants F / G / H: the board's name ("Kestrel", or "Peregrine" for the PEREGRINE bake) in Matt's script font, baked to an anti-aliased coverage image.
 
 The font (Christmas Shine by Fandi, free for commercial use; prototypes/boot_screen/font_christmas_shine/SOURCE.txt)
 stays local and is never committed: only the baked image ships (`word.bin`). The word is drawn 4x larger and
@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 TEXT = "Kestrel"
+BIRD_NAMES = {"KESTREL": "Kestrel", "PEREGRINE": "Peregrine"}  # the settings' `bird` -> the name in the script
 WORD_BASE = 128  # the first star-plane palette entry of the word (128 alpha steps up to 255)
 SS = 4  # supersampling
 
@@ -40,9 +41,9 @@ def coverage(font_path, width, text=TEXT):
     return a.reshape(h // SS, SS, w // SS, SS).mean((1, 3))
 
 
-def bake(font_path, width, cx, cy, screen=(320, 200)):
-    """(word.bin bytes, x0, y0, w, h): the coverage image centred on (cx, cy), clipped to the screen."""
-    cov = coverage(font_path, width)
+def bake(font_path, width, cx, cy, screen=(320, 200), text=TEXT):
+    """(word.bin bytes, x0, y0, w, h): the coverage image of `text` centred on (cx, cy), clipped to the screen."""
+    cov = coverage(font_path, width, text)
     h, w = cov.shape
     x0, y0 = int(round(cx - w / 2)), min(int(round(cy - h / 2)), screen[1] - 4 - h)  # a tall script stays on screen
     if x0 < 0 or y0 < 0 or x0 + w > screen[0] or y0 + h > screen[1]:

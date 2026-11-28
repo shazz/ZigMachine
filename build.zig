@@ -703,7 +703,7 @@ pub fn build(b: *std.Build) void {
         "demo-badapple", // 166 — BAD APPLE!! (R90): a 1-bit film as row-transition span edits, ZX0 blocks streamed off the disk (our synthetic test film on the shelf; the real film and song are a local build)
         "demo-badapple_tiles", // 167 (was aurora boot variant F, dropped) — BAD APPLE!! TILES (R91): the same film as a per-block 8x8 tile dictionary, only the changed slots a frame, ZX0 blocks off the disk (synthetic test film on the shelf)
         "demo-badapple_poly", // 168 (was aurora boot variant G, retired) — BAD APPLE!! POLYGONS (R92): the same film as traced, simplified contours filled even-odd each frame, ZX0 blocks off the disk (synthetic test film on the shelf)
-        "", // 169: retired (aurora boot variant H, the full screen: its pipeline and data are cart 161 since 27 Nov)
+        "demo-aurora_boot_peregrine", // 169 (was aurora boot variant H, retired 27 Nov) — AURORA BOOT PEREGRINE (R94): cart 161's player and film for the PEREGRINE board (Zynq 7020): the lab's STOOPING falcon and the name "Peregrine", the sky, aurora, sound and timing KESTREL's (tools/boot/aurora_bake.py --bird peregrine, docs/boot/AURORA_BOOT.md "PEREGRINE")
     };
     for (cart_names, 0..) |name, idx| {
         if (name.len == 0) continue; // excluded cart (see note above)
@@ -738,6 +738,7 @@ pub fn build(b: *std.Build) void {
         });
         if (std.mem.eql(u8, name, "demo-tc_test")) cart_mod.addImport("tc_art", tcArt(b, tc_art_dir, wasm_target, optimize));
         if (std.mem.eql(u8, name, "demo-aurora_boot")) cart_mod.addImport("aurora_art", b.createModule(.{ .root_source_file = b.path("apps/zig/assets/screens/aurora_boot/aurora_art.zig"), .target = wasm_target, .optimize = optimize })); // the baked data
+        if (std.mem.eql(u8, name, "demo-aurora_boot_peregrine")) cart_mod.addImport("aurora_art", b.createModule(.{ .root_source_file = b.path("apps/zig/assets/screens/aurora_boot/aurora_art_peregrine.zig"), .target = wasm_target, .optimize = optimize })); // the PEREGRINE bird + name, KESTREL's sky/aurora/sound
         if (std.mem.eql(u8, name, "demo-falcon_ays")) cart_mod.addImport("ays_art", b.createModule(.{ .root_source_file = b.path("apps/zig/assets/screens/falcon_ays/ays_art.zig"), .target = wasm_target, .optimize = optimize })); // the tables tools/falcon_ays_art.py ripped
         const exe = b.addExecutable(.{
             .name = name,

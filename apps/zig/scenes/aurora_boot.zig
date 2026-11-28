@@ -1,5 +1,6 @@
 // --------------------------------------------------------------------------
-// AURORA BOOT (cart 161): the KESTREL boot screen glass plays at power-on (fpga/glass/src/app_splash.zig).
+// AURORA BOOT (cart 161): the KESTREL boot screen glass plays at power-on (fpga/glass/src/app_splash.zig); cart 169
+// is the same scene built against the PEREGRINE bake (the stooping falcon, "Peregrine": build.zig's aurora_art).
 // Concept and numbers: docs/boot/AURORA_BOOT.md. The picture covers the WHOLE 400x280 raster, borders included
 // (Matt, 27 Nov: "aurora h is perfect! make it the kestrel boot"; until then 161 was G2, 320x200).
 //
@@ -15,7 +16,7 @@
 //            the wire and name fade in by palette alpha (colours.zig)
 //   sound    "Northern Lights soft" (CC0), signed 8-bit mono, handed whole to zg.samplePlay at frame 0
 //   end      at the last record the picture is black: the cart asks to leave (pollCartRequest -1)
-//   keys     Space / R replay, Esc leaves; K / P would pick the falcon (KESTREL only is baked: a hook)
+//   keys     Space / R replay, Esc leaves (each bird is its own cart: 161 KESTREL, 169 PEREGRINE)
 // Integer-only per frame; frames are counted, dt is ignored (aurora_boot/timeline.zig).
 // --------------------------------------------------------------------------
 const std = @import("std");
@@ -146,7 +147,7 @@ pub const Demo = struct {
         switch (cp) {
             K_ESC => self.wants_quit = true,
             ' ', 'r', 'R' => self.restart(self.os),
-            else => {}, // K / P: the other falcon is not baked (docs/boot/AURORA_BOOT.md)
+            else => {}, // one bird a cart: build.zig hands cart 169 the PEREGRINE bake (docs/boot/AURORA_BOOT.md)
         }
     }
 

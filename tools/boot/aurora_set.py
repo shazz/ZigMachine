@@ -22,6 +22,7 @@ from aurora_frames import base_scene
 from aurora_post import picture_f
 from aurora_stars import bake_stars
 
+SHARED = ("aurora.msk", "aurora.idx", "sky.zx0", "boot.raw")  # the files no bird changes (a PEREGRINE bake reuses KESTREL's)
 OVERLAY_PROBES = (100, 330, 400, 480)  # 60 Hz frames whose baked star plane the harness pins (flight, wire, name, fade)
 
 
@@ -39,7 +40,8 @@ def word_file(rec, nv, n_stars, p, font, scale):
     """word.bin: the name `scale` of the falcon's wingspan at the hold, centred where the lab centres it (0.86 of H)."""
     k = min(len(rec) - 1, int(round(beats(p).e1 * FPS)))
     vx = rec[k, 3 * n_stars:3 * n_stars + nv] / 16.0  # Q4 pixels
-    blob, *_ = word.bake(font, float(vx.max() - vx.min()) * scale, ac.W / 2, 0.86 * ac.H, (ac.W, ac.H))
+    span = float(vx.max() - vx.min())
+    blob, *_ = word.bake(font, span * scale, ac.W / 2, 0.86 * ac.H, (ac.W, ac.H), word.BIRD_NAMES[p["bird"]])
     return blob
 
 
@@ -51,8 +53,23 @@ def overlay_files(rec, nv, n_stars, word_blob, a):
     return blob, extra, {str(f): em.md5(s) for f, s in shots.items()}
 
 
-def bake_set(p, stars, frames3, out, zx0pack, sound, font, word_scale):
-    """Writes every asset into `out` and returns the reference (aurora_ref.json)."""
+class SharedMismatch(RuntimeError):
+    pass
+
+
+def keep_shared(files, shared):
+    """`files` without the SHARED ones, each checked byte for byte against its copy in `shared` (the KESTREL set a
+    PEREGRINE cart embeds): a bird must never change the sky, the aurora or the sound."""
+    for name in SHARED:
+        have = (Path(shared) / name).read_bytes()
+        if have != files[name]:
+            raise SharedMismatch(f"{name}: this bake differs from {shared}/{name} (re-bake KESTREL first)")
+    return {k: v for k, v in files.items() if k not in SHARED}
+
+
+def bake_set(p, stars, frames3, out, zx0pack, sound, font, word_scale, shared=None):
+    """Writes every asset into `out` (with `shared`: only the bird's, the rest checked equal to that dir's) and
+    returns the reference (aurora_ref.json)."""
     cleaned, base_q, light = frames3
     a = direct.build_direct(light, picture_f(base_scene(cleaned, p), p), base_q)
     rec, nv = star_rows(bake_stars(stars, p)[0])
@@ -67,6 +84,8 @@ def bake_set(p, stars, frames3, out, zx0pack, sound, font, word_scale):
     meta = dict(n_stars=len(stars), star_frames=len(rec), aurora_frames=a["n"], band_y0=a["r0"], band_rows=a["rows"],
                 sample_rate=rate, sample_len=len(pcm), aurora_at=int(round(beats(p).a0 * FPS)), sizes=sizes, extra=extra)
     ref = reference(a, rec, meta, pcm, p, word_blob, overlay_md5)
+    if shared is not None:
+        files = keep_shared(files, shared)
     em.write_assets(out, files, meta)
     (Path(out) / "aurora_ref.json").write_text(json.dumps(ref, indent=1, sort_keys=True))
     return ref
