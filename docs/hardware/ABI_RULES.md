@@ -8,7 +8,7 @@ and a cart learns that by asking (the capability word), never by guessing from t
 
 | Number | Where | Says |
 |---|---|---|
-| System table version | `fpga/cycles/sys_abi.txt` (`version 1.28`), checked by `fpga/tools/sys_abi.py` | which `env.*` imports a lean cart can bind to; a system older than a cart's table refuses it |
+| System table version | `fpga/cycles/sys_abi.txt` (`version 1.29`), checked by `fpga/tools/sys_abi.py` | which `env.*` imports a lean cart can bind to; a system older than a cart's table refuses it |
 | HW API version | `machine/sdk/memmap.zig` `ZM_HW_VERSION` (`hwVersion()`), `docs/hardware/HW_API.md` | the machine's registers and entry points |
 
 Both are shared by every board: a board is not a version. They are the single source of truth.

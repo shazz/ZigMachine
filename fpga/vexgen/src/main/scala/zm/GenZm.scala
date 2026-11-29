@@ -30,6 +30,7 @@ case class ZmArgs(
     noDiv: Boolean = false, // Zmmul: MUL/MULH only, DIV/REM trap (the sound CPU: docs/hardware/FPGA_SOUND_CPU.md)
     zmx: Boolean = false, // ZM-X v1 custom ops (docs/hardware/studies/KESTREL_NEXT_ISA.md): ZmXPlugin + ZmMulPlugin's mulsh
     zmxEarly: Boolean = false, // ZmXPlugin writes in EXECUTE (bypassed at once) instead of MEMORY
+    zmx2: Boolean = false, // ZM-X v2's packed byte ops (min8u/max8u/key8/perm8), PEREGRINE only (ZmX2Plugin)
     dTcm: Boolean = false, // a tightly coupled data port (ZmTcm.scala): the BARD scratchpad study
     earlyBranch: Boolean = false, // branches resolved in EXECUTE, not MEMORY (docs/hardware/studies/BARD_CPI_STUDY.md)
     shiftEarly: Boolean = false, // the barrel shifter's result in EXECUTE (bypassable at once)
@@ -53,6 +54,7 @@ object GenZm {
       opt[Unit]("noDiv").action((_, c) => c.copy(noDiv = true))
       opt[Unit]("zmx").action((_, c) => c.copy(zmx = true))
       opt[Unit]("zmxEarly").action((_, c) => c.copy(zmx = true, zmxEarly = true))
+      opt[Unit]("zmx2").action((_, c) => c.copy(zmx = true, zmx2 = true))
       opt[Unit]("dTcm").action((_, c) => c.copy(dTcm = true))
       opt[Unit]("earlyBranch").action((_, c) => c.copy(earlyBranch = true))
       opt[Unit]("shiftEarly").action((_, c) => c.copy(shiftEarly = true))
@@ -133,6 +135,7 @@ object GenZm {
     new CsrPlugin(csr(a)),
     if (a.zmx) new ZmMulPlugin else new MulPlugin
   ) ++ (if (a.zmx) List(new ZmXPlugin(early = a.zmxEarly)) else Nil) ++
+    (if (a.zmx2) List(new ZmX2Plugin) else Nil) ++
     (if (a.noDiv) Nil else List(new DivPlugin)) ++ List(
     new ExternalInterruptArrayPlugin(
       machineMaskCsrId = 0xbc0, machinePendingsCsrId = 0xfc0,

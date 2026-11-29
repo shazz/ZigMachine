@@ -2377,3 +2377,37 @@ oracle, the twin covers the part we fitted).
 **Consequences:** every CLASSIC pin is unmoved and proven; ARCADE has its own (the twin's per-class pins, an oval race CRC,
 a Salt Flats race result). Our Kit tracks at 2 m a unit are a compromise (roads twice real, laps about real); a real-width
 road needs regenerated geometry. Old track files load unchanged (no tail, no cues: freds72's brake rule for the AI).
+
+## 2026-11-28 — ZM-X v2 for PEREGRINE: four byte-lane ops (min8u, max8u, key8, perm8), board-gated by the core's name
+
+**Status:** accepted (R85; the release pointer stays KESTREL's core until the board plan in docs/hardware/boards/PEREGRINE.md passes)
+**Context:** PEREGRINE (the 7020) has LUTs to spare, and R85 asked for packed SIMD in ZM-X: saturating add/sub,
+average, min/max, a pixel blend, a byte shuffle, on 4x8 or 2x16 lanes. ZM-X v1 (2026-11-01) already has the
+saturating add/sub, the floor average and the wrapping add on four byte lanes. The cart ABI is one for both boards
+(docs/hardware/ABI_RULES.md): KESTREL's cart images and bitstream must not change.
+**Decision:** v2 is four ops, each chosen for a cart loop and measured on the core (tests/test_zmx2_bench.py,
+320x200, Verilator, a ~48-cycle line miss): `min8u`/`max8u` (racer's shadow darken, shadow.zig's SWAR: 5.42 -> 4.88
+c/px; clamps, max-blend glows), `key8` = `a != 0 ? a : b` (the colour-keyed sprite: replicants.zig, scrolllab,
+union world_cells, falcon_ays credits: 9.63 -> 5.67 c/px), `perm8` = wasm's `i8x16.swizzle` on four lanes (the
+big-endian word of the ST ports' st.zig, which is @byteSwap and ~10 ops on a core without Zbb: 5.38 -> 3.67 c/px;
+also a 4-pixel mirror, a splat, a zero-extend). Encoding: custom-0, funct3 0, funct7 8..11, in a new
+`ZmX2Plugin` whose result is always written from MEMORY (+194 LUT out of context, 0 DSP, 0 BRAM). Reached as v1 is:
+`env.zm*` imports (system table 1.29), twins in rom.wasm (the browser, node, the native host: the same integers),
+one instruction each in a cart image built with ZM_ZMX2, whose default is BOARD_ZMX2: set only when the board's
+release core name says `Zmx2`. KESTREL's does not, so its card's images call the ROM twins as before; an image built
+ZM_ZMX2 on a core without v2 traps and trap.c runs the C twin (correct, ~210 cycles an op); bmain prints `ZM ZMX2 0/1`.
+**Alternatives considered:** 2x16-bit lanes (`add16s`, a Q15 lane multiply) for mixers: the one ZIGGY-side mixer
+(klystrack's cyd, ~13,000 cycles a sample) is bound by its synth, not by adds, and BARD mixes everything else;
+a multiply-blend (`(a*b+255)>>8` a lane): no cart loop blends 8-bit indices (FRESCO already blends planes with alpha
+for free), and the true-colour blends that exist (falcon_ays accents) use the Falcon's own lossy formula, which an
+exact op would not reproduce; a 565 average for the same reason; a compare/select pair (`cmpltu8`, `sel`) for the
+haze-pool half of racer's darken: two ops for one loop; badapple's paint and the span fills: they are @memset,
+nothing to win; a capability bit `zmx2`: the board's firmware still reports the machine's default word
+(ABI_RULES §5), so the bit would read 1 on KESTREL. A cart that needs to know whether the ops are fast waits for
+bcaps.c; until then a v2 showcase is a PEREGRINE cart, correct (only slower) on KESTREL and in the browser.
+A full P extension or a vector unit: no VexRiscv unit, no GCC rv32 P, 2-4 kLUT for what four ops do.
+**Consequences:** carts keep one image per board (the cart build is already per board: ZM_FPU, ZM_ZMX); KESTREL's
+core regenerates byte for byte (ZmXPlugin is untouched) and its release gateware is identical modulo dates and
+paths (prototypes/peregrine_day1/ziggy/kestrel_identity/). A v2 op in a cart costs a ROM call on KESTREL (slower than
+the cart's own scalar code, as v1 without ZM_ZMX was), so carts shared by both boards should keep v2 behind a
+per-cart knob until the capability word is wired on the board. Each new op needs its RTL test, twin and rom_abi pin.

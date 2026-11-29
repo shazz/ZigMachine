@@ -60,6 +60,13 @@ int zm_zmx_probe(void) {
     return r == 0x02020202u && zm_zmx_emulated == before;
 }
 
+/* The same for ZM-X v2 (PEREGRINE's core): 0 on KESTREL, where a ZM_ZMX2 image runs on the trap. */
+int zm_zmx2_probe(void) {
+    uint32_t before = zm_zmx_emulated, a = 0x00030201u, s = 0x00010203u, r;
+    __asm__ volatile(".insn r CUSTOM_0, 0, 11, %0, %1, %2" : "=r"(r) : "r"(a), "r"(s)); /* zm.perm8 */
+    return r == 0x01020300u && zm_zmx_emulated == before;
+}
+
 void zm_trap(uint32_t* regs) {
     uint32_t cause = CSRR(mcause), epc = CSRR(mepc);
     uint32_t insn = *(const uint32_t*)epc; /* no C extension: every insn is aligned */

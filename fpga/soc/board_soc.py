@@ -26,6 +26,20 @@ class BoardSocError(ValueError):
     pass
 
 
+# ZIGGY's D$ geometries with a netlist (fpga/Makefile vexgen-zmx / vexgen-peregrine), KiB -> ways. The
+# line stays 32 bytes (the refill path and cycles/bdinval.h's BDI_LINE assume it).
+DCACHES: Final = {16: (2,), 32: (2, 4), 64: (4,)}
+
+
+def ziggy_core(dcache_kib: int = 16, dcache_ways: int = 2, zmx2: bool = False) -> str:
+    """ZIGGY's vexgen netlist for a D$ geometry and ZM-X v2 (R85): the 16 KiB I$, the FPU, ZM-X with
+    the result bypassed from EXECUTE are in every one. The defaults are KESTREL v1.3's own core.
+    A geometry with no netlist is an error, never another core."""
+    if dcache_ways not in DCACHES.get(dcache_kib, ()):
+        raise BoardSocError(f"ZIGGY D$ {dcache_kib} KiB {dcache_ways}-way: no netlist (one of {DCACHES})")
+    return f"VexRiscv_I16w2D{dcache_kib}w{dcache_ways}SealFpuZmx{'2' if zmx2 else ''}E.v"
+
+
 @dataclass(frozen=True)
 class SocParams:
     cpu_core: str  # ZIGGY's vexgen netlist, in build/vexgen/: its caches, FPU and ZM-X are in the core
@@ -77,7 +91,7 @@ class SocParams:
 # f32 FPU and ZM-X; BARD SndNdD16Dyn8Sx (D$ 16 KB, dynamic prediction); CHISEL; posted stores; prefetch
 # refills. fit_timing: area synthesis, the only set that fits the 7010 (soc/zm_z7.py DIRECTIVES).
 KESTREL_V13: Final = SocParams(
-    cpu_core="VexRiscv_I16w2D16w2SealFpuZmxE.v",
+    cpu_core=ziggy_core(),  # VexRiscv_I16w2D16w2SealFpuZmxE.v
     sound_core="VexRiscv_SndNdD16Dyn8Sx.v",
 )
 
@@ -92,3 +106,8 @@ KESTREL_V13_ASTRO: Final = replace(KESTREL_V13, astro=True, vivado_directives="f
 # 111.1 MHz, N = 8 is 125 (= comp: soc/zm_z7.py Z7CRG then makes them ONE clock). 112.5 is not on it.
 PEREGRINE_SYS111: Final = replace(KESTREL_V13_ASTRO, sys_mhz=1000 / 9)
 PEREGRINE_SYS125: Final = replace(KESTREL_V13_ASTRO, sys_mhz=125.0)
+
+# PEREGRINE's ZIGGY (R85 improvement 3, 28 Nov; docs/hardware/boards/PEREGRINE.md): D$ 32 KiB 4-way + ZM-X v2, at
+# 100 MHz (sys WNS +0.548) and at the card's 111.1 MHz (+0.121). Not the release until the board plan passes.
+PEREGRINE_ZIGGY: Final = replace(KESTREL_V13_ASTRO, cpu_core=ziggy_core(32, 4, zmx2=True))
+PEREGRINE_ZIGGY_SYS111: Final = replace(PEREGRINE_ZIGGY, sys_mhz=1000 / 9)

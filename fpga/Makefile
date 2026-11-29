@@ -103,6 +103,15 @@ vexgen-zmx:
 	vexgen/gen.sh I16w2D16w2SealFpu:16384:2:16384:2:seal,fpu I16w2D16w2SealFpuZmx:16384:2:16384:2:seal,fpu,zmx \
 		I16w2D16w2SealFpuZmxE:16384:2:16384:2:seal,fpu,zmxearly
 
+# PEREGRINE (R85, soc/board_soc.py ziggy_core): ZIGGY's bigger D$ and ZM-X v2 (`zmx2`: min8u, max8u,
+# key8, perm8). tests/test_zmx2.py and test_zmx2_bench.py run every Zmx2 netlist.
+.PHONY: vexgen-peregrine
+vexgen-peregrine:
+	vexgen/gen.sh I16w2D32w2SealFpuZmxE:16384:2:32768:2:seal,fpu,zmxearly I16w2D32w4SealFpuZmxE:16384:2:32768:4:seal,fpu,zmxearly \
+		I16w2D64w4SealFpuZmxE:16384:2:65536:4:seal,fpu,zmxearly \
+		I16w2D16w2SealFpuZmx2E:16384:2:16384:2:seal,fpu,zmxearly,zmx2 I16w2D32w4SealFpuZmx2E:16384:2:32768:4:seal,fpu,zmxearly,zmx2 \
+		I16w2D64w4SealFpuZmx2E:16384:2:65536:4:seal,fpu,zmxearly,zmx2
+
 # --- plan step 0b-i: the native host (host/README.md) ----------------------
 # Every module goes through wasm2c with its own -n name; the host links
 # machine + rom + one cart against one shared, bounds-checked memory.

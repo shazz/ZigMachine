@@ -230,6 +230,7 @@ int main(void) {
     trap_install(); /* first: it sets mstatus.FS, and on an FPU core (ZM_FPU=1) any F instruction before traps */
     diag_maybe(); /* the write-path diagnostic, when the ARM asked for one (bdiag.h) */
     printf("ZM ZMX %d\n", zm_zmx_probe()); /* 0: an older bitstream, ZM-X ops run as trap.c's twin */
+    printf("ZM ZMX2 %d\n", zm_zmx2_probe()); /* 0: KESTREL (no v2): a ZM_ZMX2 image runs on trap.c */
     board_state(ZM_CART_BOOTING);
     wasm_rt_init();
     wasm_rt_trap_t trap = wasm_rt_impl_try();

@@ -42,4 +42,13 @@ static inline __attribute__((always_inline)) uint32_t zmx_hw_tex2d(uint32_t u, u
 #define w2c_env_zmAdd8(e, a, b) ZMX_OP(0, 6, a, b)
 #define w2c_env_zmTex2d(e, u, v, d) zmx_hw_tex2d(u, v, d)
 
+/* ZM-X v2 (PEREGRINE's core): only in an image built with ZM_ZMX2 as well (split.mk), so a KESTREL
+ * card's carts call the ROM's twins instead of trapping into trap.c's (~210 cycles an op). */
+#ifdef ZM_ZMX2
+#define w2c_env_zmMin8u(e, a, b) ZMX_OP(0, 8, a, b)
+#define w2c_env_zmMax8u(e, a, b) ZMX_OP(0, 9, a, b)
+#define w2c_env_zmKey8(e, a, b) ZMX_OP(0, 10, a, b)
+#define w2c_env_zmPerm8(e, a, b) ZMX_OP(0, 11, a, b)
+#endif
+
 #endif

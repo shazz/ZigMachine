@@ -147,6 +147,12 @@ for (const [name, fn] of hostile) {
         ["zmSub8s", () => rom.zmSub8s(0x00800110, 0x01700220) >>> 0, 0x00100000],
         ["zmAvg8 floor", () => rom.zmAvg8(0xff010003, 0x01000001) >>> 0, 0x80000002],
         ["zmAdd8 wraps", () => rom.zmAdd8(0xff80017f, 0x01800101) >>> 0, 0x00000280],
+        // ZM-X v2 (PEREGRINE's core; the twins everywhere else): unsigned lanes, colour 0 keyed, swizzle
+        ["zmMin8u unsigned", () => rom.zmMin8u(0x80ff7f00, 0x000180ff) >>> 0, 0x00017f00],
+        ["zmMax8u unsigned", () => rom.zmMax8u(0x80ff7f00, 0x000180ff) >>> 0, 0x80ff80ff],
+        ["zmKey8 colour 0", () => rom.zmKey8(0xff000100, 0x11223344) >>> 0, 0xff220144],
+        ["zmPerm8 reverse", () => rom.zmPerm8(0x11223344, 0x00010203) >>> 0, 0x44332211],
+        ["zmPerm8 >= 4 is 0", () => rom.zmPerm8(0x11223344, 0x0404ff7f) >>> 0, 0],
     ];
     for (const [name, fn, want] of zmxCases) {
         let note = "ok  ";
