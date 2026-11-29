@@ -1,8 +1,8 @@
 """PEREGRINE's VU core (R85 phase C, docs/hardware/studies/PEREGRINE_VU.md) runs the racer's geometry bit for bit.
 
 The VU's program is the racer's own Zig source (apps/zig/scenes/racer/vubench.zig through apps/zig/racer_vu.zig),
-built rv32im with ZM-X's mulsh (tests/vu/build.sh); the VU netlist (vexgen `VuI16D8Dyn8SxZmxT`, the chosen caches: PEREGRINE_VU.md) runs it in Verilator
-on tests/tb/vu_tb.cpp (its map: the program window, the scratchpad on the TCM port) with a 32-cycle read wait (a D$ miss ~48 cycles, the board's DDR) and 2-cycle stores (posted). On a real track at
+built rv32im with ZM-X's mulsh (tests/vu/build.sh); the VU netlist (vexgen `VuD16Dyn8SxZmxT`, the chosen caches: PEREGRINE_VU.md) runs it in Verilator
+on tests/tb/vu_tb.cpp (the VU's map: the cart's memory at 0, the program window) with a 32-cycle read wait (a D$ miss ~48 cycles, the board's DDR) and 2-cycle stores (posted). On a real track at
 its eight fixed poses and four cockpit views (the near plane's clip and its i64 divide): the transform kernel over every vertex, then visibility, collect and sort. Every count and
 CRC the core reports must equal the native host's build of the same source (apps/zig/racer_vu_host.zig).
 ZM_RTL_BREAK=1: the program built with mulsh16 as the Q15 op (VU_BREAK=mulsh) must be caught.
@@ -23,7 +23,7 @@ FPGA = Path(__file__).resolve().parent.parent
 ROOT = FPGA.parent
 BUILD = FPGA / "build" / "tests" / "vu"
 ZIG = os.environ.get("ZIG", str(Path.home() / ".local/zig/0.16.0/zig"))
-NETLIST = FPGA / "build/vexgen/VexRiscv_VuI16D8Dyn8SxZmxT.v"
+NETLIST = FPGA / "build/vexgen/VexRiscv_VuD16Dyn8SxZmxT.v"
 TRACK = ROOT / "apps/zig/assets/screens/racer/oval.ktrk"
 TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc") if shutil.which(t) is None]
 WORDS, POSES = 13, 12  # vubench.zig: the 8 fixed poses + 4 cockpit views

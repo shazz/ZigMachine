@@ -10,7 +10,7 @@ the cockpit (near-plane clips), the grid (the pack bunched in front), the stress
 ZM_RTL_BREAK=1: the program built with mulsh16 as the Q15 op must be caught.
 
 Needs node, Verilator, riscv64-unknown-elf-gcc, zig, site/carts/demo-racer.wasm built from this tree (./build.sh --fast)
-and build/vexgen/VexRiscv_VuI16D8Dyn8SxZmxT.v (make vexgen-vu); skips without them.
+and build/vexgen/VexRiscv_VuD16Dyn8SxZmxT.v (make vexgen-vu); skips without them.
 """
 
 import os
@@ -26,7 +26,7 @@ FPGA = Path(__file__).resolve().parent.parent
 ROOT = FPGA.parent
 BUILD = FPGA / "build" / "tests" / "vu_frame"
 ZIG = os.environ.get("ZIG", str(Path.home() / ".local/zig/0.16.0/zig"))
-NETLIST = FPGA / "build/vexgen/VexRiscv_VuI16D8Dyn8SxZmxT.v"
+NETLIST = FPGA / "build/vexgen/VexRiscv_VuD16Dyn8SxZmxT.v"
 CART = ROOT / "site/carts/demo-racer.wasm"
 TB_SRC = FPGA / "tests/tb/vu_tb.cpp"
 TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc", "node") if shutil.which(t) is None]

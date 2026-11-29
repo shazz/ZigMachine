@@ -101,14 +101,16 @@ poses, R 8 (cycles; pose 0 also builds tilecull's spheres once per track and is 
 
 `vexgen/gen.sh VuD16Dyn8SxZmxT:16384:2:16384:2:vu,dynpred,h8,shex,zmx,tcm` (new flag `vu`: modules prefixed `ZmVu_`):
 BARD's Dyn8Sx shape (16 KB 2-way I$ and D$, dynamic prediction, the early shifter) with the divider, ZM-X v1 and the
-tightly coupled data port at 0x9E000000 (ZmTcm.scala) for the scratchpad.
+tightly coupled data port at 0x9E000000 (ZmTcm.scala; no scratchpad behind it after section 6). The core chosen in
+section 6 is this one.
 
 | OOC xc7z020, 9 ns (111.1 MHz), placed and routed | LUT | FF | BRAM tiles | DSP | WNS |
 |---|---|---|---|---|---|
 | ZmVu_VexRiscv (core alone, its caches) | 2,410 | 1,474 | 12 | 4 | +0.087 ns |
+| the I$ 16 / D$ 8 KB variant (section 6) | 2,412 | 1,452 | 12 | 4 | +0.029 ns |
 
-The core alone, its TCM and bus ports unconstrained: **the block is not timed yet**, and +0.087 ns is under the
-project's +0.2 ns margin. Inside the SoC the fallbacks are `relaxpc` or the static predictor.
+The core alone, its TCM and bus ports unconstrained: **the block is not timed yet**; +0.03 to +0.09 ns, run to run, is
+under the project's +0.2 ns margin. Inside the SoC the fallbacks are `relaxpc` or the static predictor.
 
 ## 5. Whole frames (milestone 2, 29 Nov): the job, bit-exact on the VU core
 
@@ -133,8 +135,9 @@ project's +0.2 ns margin. Inside the SoC the fallbacks are `relaxpc` or the stat
   that memory at address 0): the answer, the POLY list and the break list = the cart's serve byte for byte on four
   frames: an oval race on the AI pilot (317 records, 40 breaks), the cockpit (221 / 35, near-plane clips), the grid
   (220 / 40, the pack bunched), the city flyby at R 8 (766 / 0). ZM_RTL_BREAK=1: the mulsh mutant is caught.
-- **Cycles, warm** (the second run of the job: tilecull's spheres are built once a track), I$ 16 KB / D$ 8 KB, posted
-  stores, read wait 32:
+- **Cycles, warm** (the second run of the job: tilecull's spheres are built once a track), I$ 16 KB / D$ 8 KB, the stack
+  in the scratchpad, posted stores, read wait 32 (the chosen I$ / D$ 16 KB with the stack in DDR is ~2-4 % faster,
+  section 6):
 
 | frame | geometry (vis + collect + far + smoke + cars + sort) | list | total |
 |---|---|---|---|
@@ -151,7 +154,7 @@ project's +0.2 ns margin. Inside the SoC the fallbacks are `relaxpc` or the stat
   ~1,750-2,050: ~1.5-1.9x**. The oval's frame is mostly cars, whose code is heavy (prep, floor keys, wheel posing), so
   the gain is smallest there; the 32X tracks' scenery is where the VU gains most.
 
-## 6. Caches: the BRAM squeeze (lead, 29 Nov: fit ~11 tiles, the data in the scratchpad)
+## 6. Caches and BRAM (lead, 29 Nov: fit ~11 tiles, try I$ 8 + D$ 4 KB + a 16 KB scratchpad)
 
 The bench's collect alone (CITY, 11 poses) barely cares: I$ 8 / D$ 4 KB costs +3.2 %. Whole frames do (the cars' code):
 
@@ -164,9 +167,23 @@ The bench's collect alone (CITY, 11 poses) barely cares: I$ 8 / D$ 4 KB costs +3
 | 8 / 4 | +15.1 % | +17.9 % | +17.5 % | +6.1 % | +17.9 % |
 | 8 / 2 | +21.2 % | +24.4 % | +24.6 % | +15.8 % | +24.6 % |
 
-**Chosen: I$ 16 KB, D$ 8 KB** (`make vexgen-vu`: VuI16D8Dyn8SxZmxT), the cheapest within 5 %. The data does not live in
-the scratchpad: the track, the vertex cache, the records are cart memory hundreds of KB wide; the scratchpad holds the
-stack, whose high-water mark is **4,060 bytes** on every frame above: an 8 KB scratchpad (2 tiles) is enough.
+**BRAM per configuration** (Vivado OOC on the xc7z020; the cycle table was the first half of the answer):
+
+| I$ / D$ (KB) | tiles (RAMB36 + RAMB18 / 2) | worst cycles vs 16 / 16 |
+|---|---|---|
+| 16 / 16, 16 / 8, 16 / 4 | **12** (5 + 14 / 2) | 0 / +3.9 / +7.9 % |
+| 8 / 8, 8 / 4 | **10** (3 + 14 / 2) | +15.1 / +17.9 % |
+
+A smaller D$ saves **no** BRAM: its data is four byte lanes a way, each lane one RAMB18 at any depth up to 2,048 (16 KB
+2-way), so 8 RAMB18 for 2 KB as for 16 KB; the 14 RAMB18 are those 8 + the tags + the branch history. Only the I$ moves
+tiles, and an 8 KB I$ costs 10-15 % on the cars' code. **Chosen: I$ 16 KB, D$ 16 KB (VuD16Dyn8SxZmxT, `make
+vexgen-vu`): 12 tiles**, one over the lead's ~11; I$ 8 KB is the fallback (10 tiles, +10-15 %).
+
+**No scratchpad.** The data cannot live in one: the track, the vertex cache and the records are cart memory hundreds of
+KB wide. Its only use was the stack (high-water mark 4,060 bytes on every frame), and the stack in cached DDR measured
+**2 % faster** than on the tightly coupled port (race 0.561 vs 0.574 M, city 1.418 vs 1.448 M): the VU has none, which
+saves its 2-4 tiles. The core keeps the TCM port (vexgen `tcm`), tied off in the SoC, for a later kernel that streams
+through one (the band cores' binning, Aura's VU parts).
 
 ## 7. The SoC plan (decided 29 Nov, not built yet)
 
@@ -175,7 +192,7 @@ stack, whose high-water mark is **4,060 bytes** on every frame above: an 8 KB sc
   once its write visibility to HP0 and HP2 readers is verified.
 - **Map** (the VU's D-bus): [0, 32 MiB) = the cart's memory at the cart's own offsets (a base register adds the cart's
   DDR base), so the racer's pointers inside Frame / Track / the car model are valid unchanged; 0x40000000 = its program
-  image in DDR (~69 KB, behind the I$); 0x9E000000 = the 8 KB scratchpad (the stack); 0x9F000000 = its registers
+  image in DDR (~69 KB, behind the I$, its stack at the top); no scratchpad (section 6); 0x9F000000 = its registers
   (doorbell, the job's address, list-free, status, cycles). The bus is fenced to the cart window and its own image.
 - **Coherence**: the VU's D$ is write-through; it drops it when a job starts; its stores are posted, so `done` is written
   after a fence. ZIGGY drops its D$ when it sees `done` (as BARD jobs do). The VU's list phase waits for ZIGGY's
@@ -195,10 +212,10 @@ feeds them: transform / clip / sort, then bin per band.
   free. A per-band index list is the alternative (each core reads only its records, ~1.3 indices a record written).
 - **Binning cost on the VU** (measured, warm): race +23 k cycles (317 records), cockpit +15 k, grid +16 k, city +54 k
   (766): **~70 cycles a record, ~3.5 % of the job**.
-- **BRAM** (the global z-buffer's 32 tiles go away): VU1 ~11 tiles (I$ 16 + D$ 8 KB + tags [e, OOC below] + the 8 KB
-  scratchpad) + N band cores x ~8 = 8 cores: ~75 tiles, the whole ~75 free; 12 cores (~107) do not fit beside the VU,
-  ZIGGY's 32 KB D$ and FRESCO. 8 bands of 25 rows is the 7020's shape; 12 needs smaller band memories (RGB565 colour
-  only, z in 8 bits) or no VU scratchpad.
+- **BRAM**: phase A counted ~75 RAMB36 free once improvements 3-5 land (section 4 there); the old plan's 32-tile global
+  z-buffer simply leaves that budget unallocated. VU1 is 12 tiles (measured) and a band core ~8: **8 cores = 76 tiles,
+  the whole budget**, nothing left for CHISEL's 18.5-tile texture page; 12 cores (108) do not fit. To make room: the VU's
+  8 KB I$ (-2 tiles, +10-15 % VU cycles), band memories a tile smaller (16-bit colour + 8-bit z), or fewer, taller bands.
 
 ## 9. Prediction (DXBAY POL race at 111.1 MHz) [e]
 
