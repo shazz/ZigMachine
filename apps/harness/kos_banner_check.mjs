@@ -1,5 +1,5 @@
-// KOS's POST banner (rom/kos/banner.zig, Matt 29 Nov): "KOS 1.0 - SYS 1.29" in the browser, plus the
-// clock on the board ("KOS 1.0 SYS 1.29 111.1 MHZ"). The board firmware passes the clock it measured
+// KOS's POST banner (rom/kos/banner.zig, Matt 29 Nov): "KOS 1.0 - SYS 1.30" in the browser, plus the
+// clock on the board ("KOS 1.0 SYS 1.30 111.1 MHZ"). The board firmware passes the clock it measured
 // in bits 16-31 of kosPostStart's argument (fpga/cycles/bkos.c), so scene_hash.mjs --post-frames
 // carries the same word here:
 //   - with no clock (the browser's 180) and with 111.1 MHz (180 | 1111 << 16) the POST lasts exactly
@@ -39,8 +39,8 @@ if (process.argv.includes("--bless") && !BREAK) {
     console.log(`kos_banner_check: blessed ${PIN}`);
 } else {
     const want = JSON.parse(readFileSync(PIN, "utf8"));
-    ok(pins.plain.join() === want.plain.join(), "no clock: the POST = the pin (KOS 1.0 - SYS 1.29)");
-    ok(pins.clocked.join() === want.clocked.join(), "111.1 MHz: the POST = the pin (KOS 1.0 SYS 1.29 111.1 MHZ)");
+    ok(pins.plain.join() === want.plain.join(), "no clock: the POST = the pin (KOS 1.0 - SYS 1.30)");
+    ok(pins.clocked.join() === want.clocked.join(), "111.1 MHz: the POST = the pin (KOS 1.0 SYS 1.30 111.1 MHZ)");
 }
 if (BREAK) {
     console.log(bad ? `kos_banner_check --break bits: caught (${bad} checks failed)` : "kos_banner_check --break bits: NOT caught");
