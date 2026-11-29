@@ -135,8 +135,8 @@
   {
     "id": "medium_halves_swapped",
     "file": "zm_video_paint.v",
-    "old": "!(single2 && px2[0])",
-    "new": "!(single2 && !px2[0])",
+    "old": "!(single3 && px3[0])",
+    "new": "!(single3 && !px3[0])",
     "catch": "res_switch"
   },
   {

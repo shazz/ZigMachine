@@ -86,13 +86,13 @@ def add_memory(soc: ZigMachineSoC, platform: SimPlatform) -> None:
     platform.add_source(str(FPGA / "rtl/sim/zm_memcfg.v"))
 
 
-def make_soc() -> ZigMachineSoC:
+def make_soc(overlap: int = 0) -> ZigMachineSoC:
     platform = SimPlatform("SIM", [*SIM_IO, ("pix_clk", 0, Pins(1)), ("comp_clk", 0, Pins(1))])
     soc = ZigMachineSoC(
         platform, SYS_CLK, "sys", rom_size=0, main_ram_size=0, uart_name="sim", cpu_reset_address=MAIN_RAM
     )
     soc.crg = _CRG({name: platform.request(f"{name}_clk") for name in ("sys", "comp", "pix")})
-    soc.zmv = ZMVideo(platform, None, cd_pix="pix", cd_comp="comp", max_burst=0)
+    soc.zmv = ZMVideo(platform, None, cd_pix="pix", cd_comp="comp", max_burst=0, overlap=overlap)
     soc.bus.add_slave("zmv_window", soc.zmv.bus, SoCRegion(origin=WINDOW, size=WINDOW_BYTES, cached=False))
     add_memory(soc, platform)
     soc.zm_cycles = ZMCycles(soc.cpu.ibus, soc.cpu.dbus)
@@ -103,10 +103,11 @@ def make_soc() -> ZigMachineSoC:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, default=OUT, help="build directory")
+    ap.add_argument("--overlap", type=int, default=0, help="the compositor's OVERLAP (PEREGRINE, R85)")
     a = ap.parse_args()
     out = a.out if a.out.is_absolute() else FPGA / a.out
     litex_compat.install()
-    soc = make_soc()
+    soc = make_soc(a.overlap)
     sim_config = SimConfig()
     sim_config.add_clocker("sys_clk", freq_hz=SYS_CLK)
     sim_config.add_clocker("pix_clk", freq_hz=PIX_CLK)

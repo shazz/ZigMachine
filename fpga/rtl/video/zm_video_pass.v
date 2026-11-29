@@ -26,9 +26,17 @@
 // tube, so the picture row is not loaded. `painted` pulses once the pass has
 // read everything the CPU can change (registers, palettes, the BEAM table):
 // from then on the next HBL handler may run while the pass mixes and stores.
+//
+// OVERLAP bit 0 (PEREGRINE, zm_video_comp.v): a PLANE pass that mixes starts the mix with the
+// paint, the mixer reading behind the painter (zm_video_mix.v GATE); PAINT then waits for the
+// paint as before (`painted` where it always was) and MIX for what is left of the sweep.
+// OVERLAP bit 1: a `fill` pass paints nothing while `lazy_ok`: it pulses `lazy` and the line
+// buffer reads as the CLEAR colour wherever nothing wrote since (zm_video_comp.v's tags).
 `default_nettype none
 
-module zm_video_pass (
+module zm_video_pass #(
+    parameter integer OVERLAP = 0
+) (
     input  wire        clk,
     input  wire        rst,
     input  wire        take,           // a BG / PLANE / MIX command is taken
@@ -49,6 +57,8 @@ module zm_video_pass (
     input  wire        ld_done,
     output reg         st_start, st_pfb, st_d,
     input  wire        st_done,
+    input  wire        lazy_ok,        // OVERLAP bit 1: a fill may be lazy (zm_video_comp.v)
+    output reg         lazy,           // one clock: this pass's fill was lazy
     input  wire        lb_painted,     // the plane path wrote the line buffer this pass
     output reg         painted,        // one clock: the CPU may change state again
     output reg         done
@@ -57,6 +67,10 @@ module zm_video_pass (
 
     localparam [2:0] IDLE = 3'd0, LOAD = 3'd1, PAINT = 3'd2, MIX = 3'd3, STORE = 3'd4, FILL = 3'd5;
     localparam [2:0] OP_BG = 3'd0, OP_PLANE = 3'd1, OP_MIX = 3'd3;
+    // The sweep's last pair is read only after the plane path's done (zm_video_comp.v `avail`
+    // reaches 400 only then), so mix_done never comes before PAINT has moved on to MIX.
+    localparam [0:0] OVL_MIX = (OVERLAP % 2) != 0;
+    localparam [0:0] OVL_FILL = (OVERLAP / 2 % 2) != 0;
     reg [2:0] st = IDLE;
     reg       is_bg, is_pl, p_mix, p_first, p_keep, p_nopfb, dirty, filled;
     wire      to_pfb = (dirty || filled) && !p_nopfb;       // a plane / MIX pass's PFB row
@@ -64,6 +78,7 @@ module zm_video_pass (
 
     always @(posedge clk) begin
         {start_bg, start_pl, start_mix, ld_start, st_start, painted, done} <= 7'b0;
+        lazy <= 1'b0;
         if (take && !hold) dirty <= 1'b0;   // sticky across a group's held passes
         else if (lb_painted) dirty <= 1'b1;
         if (take && !hold) filled <= fill && op != OP_BG;
@@ -78,19 +93,21 @@ module zm_video_pass (
             IDLE: if (take && (op == OP_BG || op == OP_PLANE || op == OP_MIX)) begin
                 busy <= 1'b1;
                 if (op == OP_BG) {st, start_bg} <= {PAINT, 1'b1};
+                else if (fill && OVL_FILL && lazy_ok)
+                    {st, lazy, ld_start, ld_pfb, ld_d} <= {LOAD, 1'b1, 1'b1, 1'b0, mix && !first};
                 else if (fill) {st, start_bg} <= {FILL, 1'b1};
-                else if (hold && op == OP_PLANE) {st, start_pl, fetching} <= {PAINT, 2'b11};
+                else if (hold && op == OP_PLANE) {st, start_pl, fetching, start_mix} <= {PAINT, 2'b11, mix && OVL_MIX};
                 else if (hold) {st, painted, start_mix} <= {MIX, 1'b1, mix};
                 else {st, ld_start, ld_pfb, ld_d} <= {LOAD, 1'b1, 1'b1, mix && !first};
             end
             FILL: if (bg_done) {st, ld_start, ld_pfb, ld_d} <= {LOAD, 1'b1, 1'b0, p_mix && !p_first};
             LOAD: if (ld_done) begin
-                if (is_pl) {st, start_pl, fetching} <= {PAINT, 2'b11};
+                if (is_pl) {st, start_pl, fetching, start_mix} <= {PAINT, 2'b11, p_mix && OVL_MIX};
                 else {st, painted, start_mix} <= {MIX, 1'b1, p_mix};
             end
             PAINT: if (is_bg ? bg_done : pl_done) begin
                 {painted, fetching} <= 2'b10;
-                if (is_pl && p_mix) {st, start_mix} <= {MIX, 1'b1};
+                if (is_pl && p_mix) {st, start_mix} <= {MIX, !OVL_MIX};
                 else if (p_keep && !is_bg) {st, busy, done} <= {IDLE, 2'b01};
                 else {st, st_start, st_pfb, st_d} <= {STORE, 1'b1, is_bg || to_pfb, 1'b0};
             end

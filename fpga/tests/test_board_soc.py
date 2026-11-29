@@ -23,7 +23,7 @@ OLD_FLAGS = (
 # placed with `fit` (fit_timing failed to place it at 100 % slices).
 BOARD_FLAGS = OLD_FLAGS.replace("fit_timing", "fit") + " --astro"
 KEYS = ("cpu_netlist", "sound_core", "blit", "sound_cpu", "posted", "no_read_bypass", "ziggy_reads",
-        "sys_mhz", "comp_mhz", "vivado_directives", "astro")  # fmt: skip
+        "sys_mhz", "comp_mhz", "vivado_directives", "astro", "fresco_overlap")  # fmt: skip
 
 
 def _ns(argv: list[str]) -> dict[str, object]:
@@ -60,6 +60,15 @@ def test_peregrine_starts_with_kestrels_soc() -> None:
 
 
 
+def test_peregrines_fresco_moves_only_the_compositors_overlap() -> None:
+    """R85 improvement 4: the candidate is KESTREL's SoC (and the 111.1 MHz one) with OVERLAP 3."""
+    assert board_soc.KESTREL_V13_ASTRO.fresco_overlap == 0
+    assert board_soc.PEREGRINE_FRESCO == dataclasses.replace(board_soc.KESTREL_V13_ASTRO, fresco_overlap=3)
+    assert board_soc.PEREGRINE_FRESCO_SYS111 == dataclasses.replace(board_soc.PEREGRINE_SYS111, fresco_overlap=3)
+    args = parse_args(["--target", "z7", "--board", "peregrine", "--release", "--fresco-overlap", "3"])
+    assert args.fresco_overlap == 3 and args.blit
+
+
 def test_the_netlists_live_in_build_vexgen() -> None:
     soc = board_soc.KESTREL_V13
     assert soc.cpu_netlist == board_soc.FPGA / "build/vexgen/VexRiscv_I16w2D16w2SealFpuZmxE.v"
@@ -69,7 +78,7 @@ def test_the_netlists_live_in_build_vexgen() -> None:
 @pytest.mark.parametrize(
     ("field", "value", "match"),
     [("ziggy_reads", "turbo", "ziggy_reads 'turbo'"), ("vivado_directives", "magic", "vivado_directives"),
-     ("posted", -1, "posted -1"), ("sys_mhz", 0.0, "sys 0.0 MHz")],
+     ("posted", -1, "posted -1"), ("sys_mhz", 0.0, "sys 0.0 MHz"), ("fresco_overlap", 4, "fresco_overlap 4")],
 )  # fmt: skip
 def test_an_impossible_parameter_is_refused_at_definition(field: str, value: object, match: str) -> None:
     with pytest.raises(BoardSocError, match=match):

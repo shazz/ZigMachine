@@ -64,6 +64,11 @@ void vd_mask_moved(void);
  * plans without asking vadapt.h and keeps the frame out of its timing: a frame that moves between
  * 1 and 4 such planes would otherwise read as a slow window and turn the plan OFF for 120 frames. */
 int vd_uncompared(const vd_frame* fr);
+/* 1 if the frame is planned without vadapt.h and kept out of its timing: vd_uncompared, or no plane
+ * enabled (only the background is compared, so the plan always pays). A no-plane frame used to be
+ * timed, and vadapt's OFF, measured on the planes shown before, held it unplanned for up to 120
+ * frames: fr.static.p0 composited all 280 lines on PEREGRINE's overlapped FRESCO (R85). */
+int vd_untimed(const vd_frame* fr);
 /* Nothing can be compared this frame (a handler plane): every line is new, and
  * neither picture's rows are trusted again until rebuilt. */
 void vd_unknown(void);

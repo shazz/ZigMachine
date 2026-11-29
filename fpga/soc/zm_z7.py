@@ -111,6 +111,7 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
         not getattr(args, "no_read_bypass", not zm_board_mem.READ_BYPASS),
         getattr(args, "sound_core", None),
         getattr(args, "ziggy_reads", zm_board_mem.READS),
+        getattr(args, "fresco_overlap", 0),
     )
     if getattr(args, "astro", False):  # ASTROLABE's mailbox (SPIKE, docs/hardware/studies/ARM_FPU_COPROC.md)
         if args.no_glass:
@@ -150,6 +151,7 @@ def _board_soc(
     read_bypass: bool = zm_board_mem.READ_BYPASS,
     sound_core: str | None = None,
     reads: str = zm_board_mem.READS,
+    fresco_overlap: int = 0,
 ) -> ZigMachineSoC:
     """With the glass: the cart CPU's RAM and the video DMA in PS DDR over HP0/HP1, the CPU
     reset into it (soc/zm_board_mem.py), with `blit` the blitter on HP2 (soc/zm_blit_soc.py),
@@ -165,7 +167,7 @@ def _board_soc(
     soc = ZigMachineSoC(
         platform, sys_hz, "pipe", glass=True, video_hp=hp1, uart_name="stub",
         rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=None if hp3 is None else {"hp": hp3, "sound": sound, "sound_core": Path(sound_core) if sound_core else None},
-        hp_probe=hp_probe,
+        hp_probe=hp_probe, fresco_overlap=fresco_overlap,
         # LUT diet A/B (10 Nov): ZM_BUS_TIMEOUT=0 drops LiteX's 20-bit bus timeout (a hung slave then hangs
         # ZIGGY instead of erroring; the seal traps bad addresses first). TIMING_FABLE P1-5.
         bus_timeout=None if os.environ.get("ZM_BUS_TIMEOUT") == "0" else 1e6,

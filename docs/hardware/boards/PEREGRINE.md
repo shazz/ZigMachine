@@ -246,3 +246,85 @@ changed Scala (bar the git-hash comment).
 Branch `feat/peregrine-f64`: ZIGGY with RV32D (vexgen `double`, a 64-bit D$ behind a 32-bit Wishbone), the
 `ziggy_f64` capability bit, RAYTRACE's key 6, BARD with the f32 FPU and a 32 KB D$. The cores, cycles, ABI,
 Vivado table and board plan: docs/hardware/boards/PEREGRINE_F64.md.
+
+## A cheaper FRESCO plane (R85 improvement 4, 28 Nov 2026, branch feat/peregrine-fresco)
+
+**Where a plane's time went.** Line-major groups (`hold`/`keep`/`nopfb`) already keep a line on chip
+between planes, so the brief's first candidate (row accumulation in BRAM) is spent: on union_main
+(three overscan planes, one group) the row I/O left is one picture store a line. What a grouped plane
+line costs is its fetch, then paint (~412 comp clocks), then mix (~406), back to back; and every line of
+a fused-clear frame first paints the CLEAR colour (403). Keeping plane-major stacks on chip instead is
+out of reach anyway: PFB + picture are ~1.8 MB against ~430 KB of free BRAM.
+
+**What changed** (`rtl/video/zm_video_comp.v` `OVERLAP`, `SocParams.fresco_overlap`, `--fresco-overlap`;
+0 on KESTREL, whose logic it leaves as it was): bit 0 runs the mix behind the paint in the same pass
+(the mixer reads a pair only once the painter's `front` has passed it), so a plane line costs about
+max(paint, mix); bit 1 makes the CLEAR fill lazy (a generation tag per line-buffer half, one RAMB18; a
+real fill every 255th line). Pixels are unchanged: `tests/test_rtl_video_overlap.py` replays the whole
+corpus on an OVERLAP 3 build against the machine and the browser's picture, with seven break tests.
+
+**Predicted saving: compositor busy time.** RTL replay, `tools/video_phase.py <cart> <frame> --timing 24
+--fuse --line-major --nopfb --overlap 0|3`, sys = comp x 111.1/125 (x 100/125). The overlap is of compute
+phases, so the board's longer fetch latency leaves it as is. Calibration: replicants at OVERLAP 0 costs
+(fetch + paint + mix) / 3 = 193 K comp a normal plane a frame; the board's `fr.*` measured 199.8 K and 202.5 K.
+
+| enabled planes (all one group, fused clear) | normal (320 col, 200 lines): sys Mc at 111.1 (100) | overscan / fullscreen (280 lines) |
+|---|---:|---:|
+| each plane | -0.058 (-0.052) | -0.101 (-0.091) |
+| 1 / 2 / 3 / 4 planes, with the fill (-0.100) | -0.16 / -0.22 / -0.27 / -0.33 | -0.20 / -0.30 / -0.40 / -0.50 |
+
+| `fr.*` bench, board 111.1, comp clocks | today | predicted |
+|---|---:|---:|
+| fr.dirty.p1.comp / p2.comp | 453,453 / 655,976 | ~276,000 / ~414,000 |
+| fr.static.p3.comp / p4.comp (every line composited) | 858,331 / 1,058,142 | ~551,000 / ~686,000 |
+
+| cart, frame (recorded from this branch's carts) | planes | comp clocks a frame, 0 -> 3 | sys Mc at 111.1 |
+|---|---|---|---:|
+| union_intro 1300 (union's main screen) | 2 overscan | 730,153 -> 395,235 | -0.30 |
+| replicants 300 | 3 normal | 810,791 -> 504,313 | -0.27 |
+| union_l16 300 | 1 | 479,653 -> 256,455 | -0.20 |
+| replicants_emlyn 300 | 1 | 478,892 -> 274,598 | -0.18 |
+| leonard 300 | 1 | 422,165 -> 245,687 | -0.16 |
+| tcb_colorshock 300 | 1, ~105 copper palette words a line | 483,640 -> 360,993 | -0.11 |
+| union_main 300 (an old recording: the cart is gone) | 3 overscan | 981,037 -> 534,399 | -0.40 |
+
+tcb_colorshock gains least: the CLEAR fill used to hide its copper list's palette writes (3 clocks a word,
+before the paint). **The tables are compositor time, a ceiling for the frame:** the CPU's next HBL handler
+and bookkeeping ran after `painted`, under the mix, and a kept pass now ends ~20 clocks after `painted`.
+Measured with the firmware in the loop (`tools/video_sim_run.py <cart> --frames 4 --every 2 --soc
+build/soc_video[_ovl3]`, sys 160 / comp 200 MHz, frame 1): tutorial (no handler) comp -174 K clocks, the
+sequencer's frame -140 K sys, all of it; badflicker (a flicker handler every line) comp -209 K, frame
+-120 K sys, 72 % of it. Both RTLs hash as scene_hash and the native host. A plane-major stack (a plane with an impure handler,
+e.g. mpp_truecolor's) keeps its row loads and stores and saves the mix per plane, the fill once.
+
+**Vivado** (one seed, 2026.1, `fit`, `--board peregrine --release --sys-mhz 111.111111111`):
+
+| SoC at 111.1 | WNS sys | WNS comp | WHS | LUT placed | FF | Slices | BRAM tiles | DSP | .bit md5 |
+|---|---|---|---|---|---|---|---|---|---|
+| today (`PEREGRINE_SYS111`, the table above) | +0.111 | +0.581 | +0.033 | 16,105 | 16,226 | 6,656 | 45 | 72 | 92d584f4... |
+| OVERLAP 3 (`PEREGRINE_FRESCO_SYS111`) | **+0.177** | +0.529 | +0.021 | 16,158 | 16,226 | 6,695 | 45.5 | 72 | d89a1af3... |
+
+Every constraint met (TNS 0, THS 0); the worst sys path is still the audio PCM's (not FRESCO), so the
++0.066 ns is seed noise, and the build is under the +0.2 ns bar exactly as today's. The compositor alone
+(OOC, 8 ns, placed): OVERLAP 0 = the base to the LUT (2,432 LUT, 4.5 tiles, 16 DSP, +0.604 ns), OVERLAP 3
++81 LUT, +64 FF, +1 RAMB18, 0 DSP, +0.661 ns (its worst path: the tag RAM into the mixer's DSP). With
+improvement 3 (+5 RAMB36) the two stack to ~50.5 tiles. The 100 MHz build was not run. The .bit and its
+reports: `prototypes/peregrine_day1/fresco/` (local, MD5SUMS).
+
+**Board plan.** Build images and glass as for the 111.1 bit (the sys-clock plan above), boot the two 111.1
+bits on the same card: `zigmachine_111mhz_fit.bit` (today) and the OVERLAP 3 one. Then: the ZIGGY bench's
+`fr.*` page (SHOT0038/39 today; the `.comp` rows should drop as in the table, the frame `sys` rows by the
+same amount once FRESCO is the limit), and OSD fps / `fpga/tools/board_fps.py --only` on union_main,
+supplex_fs2, replicants_emlyn, tcb_colorshock, union_l16 and mpp_truecolor (the plane-major control),
+against today's 111.1 numbers. Look at pictures too: a stale tag or a mixer ahead of the painter shows
+as the CLEAR colour or the previous plane's pixels in a column band (the replay rules both out, the
+board has never run it). `vcal.c`'s boot split of row costs assumes a FILL pass paints: on an OVERLAP 3
+bit its `fill` figure reads the lazy fill (diagnostics only; the dirty-line planner times itself).
+
+**Board result (28 Nov, bit d89a1af3):** the `fr.*` `.comp` rows landed within 1 % of the table
+(p1 272,623, p2 414,133, p3 550,881, p4 687,630); replicants_emlyn Z mode 30 -> 60 fps. One regression,
+in the firmware, not the RTL: fr.static.p0 (no plane) 106 K -> 403 K sys. A full composite of one plane
+now beats comparing it (static.p1 410 K -> 300 K sys), so vadapt.h went OFF, and its 120-frame OFF hold
+then composited every line of the no-plane frames that follow. Fix: a frame with no plane is planned
+without vadapt (`vd_untimed`, cycles/vdirty.h; tests/test_vdirty.py, break test VD_BREAK=NOPLANE). It needs
+a new system image, not a new bit.

@@ -19,6 +19,11 @@
 // of a visible line is always drawn; outside it a column comes from the buffer
 // when its border is open (`band_open` in a band, `hit` on a visible line),
 // is noise when the line flickered but missed, and is not written otherwise.
+//
+// `front` (for the mixer's GATE, zm_video_comp.v OVERLAP): the pairs below it are final. Columns
+// go to the raster in increasing order, so once a column at pair A leaves stage 3 no later one
+// writes a pair below A; `front` moves with `lb_addr`, so on the clock pair A is written the
+// pairs below it were written on earlier clocks. Before the first column: `dst0`'s pair.
 `default_nettype none
 
 module zm_video_paint (
@@ -44,6 +49,7 @@ module zm_video_paint (
     output reg         lb_we_lo, lb_we_hi,
     output reg  [8:0]  lb_addr,
     output reg  [31:0] lb_data,
+    output reg  [8:0]  front,          // every pair below it is final (see above)
     output reg         done
 );
 `include "zm_video_memmap.vh"
@@ -114,6 +120,8 @@ module zm_video_paint (
         lb_we_lo <= v3 && wr3 && !(single3 && px3[0]);
         lb_we_hi <= v3 && wr3 && !(single3 && !px3[0]);
         lb_addr <= px3[9:1];
+        if (start) front <= dst0[9:1];
+        else if (v3) front <= px3[9:1];
         lb_data <= tc ? tc_px : pal3;
         done <= v3 && !v2;                  // the last column left stage 3
     end

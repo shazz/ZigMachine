@@ -18,15 +18,22 @@
 // A sweep reads one pair (two pixels) a clock, 400 clocks, from pair 0 up. The
 // accumulator's other ports (`ld_*` writes, `st_*` reads) belong to the row
 // I/O while no sweep runs.
+//
+// GATE (PEREGRINE, zm_video_comp.v OVERLAP bit 0): the sweep runs behind the painter instead of
+// after it, reading pair m only once m < `avail` (every pair below it is final in the line
+// buffer), so a pass's paint and mix overlap. The pipeline never stalls, only the issue does:
+// each stage is a plain shift, so the data stays with its valid bit. GATE 0 is KESTREL's sweep.
 `default_nettype none
 
 module zm_video_mix #(
-    parameter [23:0] TUBE = 24'h000000     // black (site/css/crt.css .container), {B, G, R}
+    parameter [23:0] TUBE = 24'h000000,    // black (site/css/crt.css .container), {B, G, R}
+    parameter integer GATE = 0             // 1: read pair m only once m < avail (PEREGRINE)
 ) (
     input  wire        clk,
     input  wire        rst,
     input  wire        start,              // one clock: sweep the line buffer
     input  wire        first,              // over the tube, not the accumulator
+    input  wire [9:0]  avail,              // GATE: the pairs below it may be read
     output wire        busy,
     output reg         done,               // one clock: the sweep's last write landed
     output wire [8:0]  lb_raddr,
@@ -52,18 +59,28 @@ module zm_video_mix #(
     assign lb_raddr = m;
     assign busy = run || v1 || v2 || v3 || v4;
 
+    wire       adv;                        // this clock reads pair m
+    generate
+        if (GATE != 0) begin : g_gate
+            assign adv = run && {1'b0, m} < avail;
+        end else begin : g_free
+            assign adv = run;
+        end
+    endgenerate
+
     always @(posedge clk) begin
         if (rst) run <= 1'b0;
         else if (start) {run, m, f_r} <= {1'b1, 9'd0, first};
-        else if (run) begin
+        else if (adv) begin
             m <= m + 9'd1;
             if (m == PAIRS - 1) run <= 1'b0;
         end
-        {v1, m1} <= {run && !rst, m};
+        {v1, m1} <= {adv && !rst, m};
         {v2, m2} <= {v1 && !rst, m1};
         {v3, m3} <= {v2 && !rst, m2};
         {v4, m4} <= {v3 && !rst, m3};
-        done <= v4 && !v3 && !rst;
+        // A gated sweep has bubbles, so its end is the last pair leaving stage 4, not a gap.
+        done <= v4 && (GATE != 0 ? m4 == PAIRS - 1 : !v3) && !rst;
     end
 
     // The accumulator line: D between the sweeps of one line.
