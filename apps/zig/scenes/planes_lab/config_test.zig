@@ -55,7 +55,30 @@ test "the arrows: Left / Right wrap the planes, the load clamps at both ends" {
     try t.expectEqual(@as(u8, 0), menu.change(c, .load, -1).load_i);
     const top = cfg.Config{ .load_i = cfg.LOADS.len - 1 };
     try t.expectEqual(top.load_i, menu.change(top, .load, 1).load_i);
-    try t.expectEqual(menu.Field.hud, menu.move(.planes, 0));
+    try t.expectEqual(menu.Field.key, menu.move(.planes, 0));
+}
+
+test "the blend keys cycle one plane's mode, k the key, and only then does the HUD say so" {
+    const c = cfg.Config{ .n = 4 };
+    try t.expect(!c.blends());
+    const a = menu.key(c, 't').?;
+    try t.expectEqual(cfg.Blend.add, a.blend[1]);
+    try t.expectEqual(cfg.Blend.alpha, a.blend[0]);
+    try t.expectEqual(cfg.Blend.alpha, menu.key(menu.key(menu.key(a, 't').?, 't').?, 't').?.blend[1]); // wraps
+    try t.expect(a.blends() and menu.key(c, 'k').?.key and menu.key(c, 'k').?.blends());
+    try t.expect(!(cfg.Config{ .n = 1, .blend = .{ .alpha, .mul, .alpha, .alpha } }).blends()); // plane 1 is off
+}
+
+test "the keyed true-colour table draws the off-band pixels in the key, the band unchanged" {
+    var plain: [pat.PERIOD * pat.W]u16 = undefined;
+    var keyed: [pat.PERIOD * pat.W]u16 = undefined;
+    pat.fill16(2, &plain, null);
+    pat.fill16(2, &keyed, cfg.TC_KEY);
+    for (plain, keyed, 0..) |a, b, i| {
+        const own = pat.index(2, i / pat.W, i % pat.W) != 0;
+        try t.expectEqual(if (own) a else cfg.TC_KEY, b);
+        try t.expect(a != cfg.TC_KEY); // the key never occurs unkeyed: an unkeyed plane stays whole
+    }
 }
 
 test "the pattern: each plane owns one band of four, the gaps transparent" {

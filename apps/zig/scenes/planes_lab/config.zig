@@ -55,6 +55,24 @@ pub const Kind = enum(u2) {
 pub const Redraw = enum(u2) { static, full, band };
 /// off; copper: the machine applies a list (no CPU a line); hbl: a CPU handler every line.
 pub const Raster = enum(u2) { off, copper, hbl };
+/// How a plane mixes over the planes below (HW 1.22.0, REG_BLEND's values: zg.blend.Mode).
+pub const Blend = enum(u2) {
+    alpha,
+    add,
+    sub,
+    mul,
+
+    pub fn sign(b: Blend) u8 {
+        return switch (b) {
+            .alpha => 'A',
+            .add => '+',
+            .sub => '-',
+            .mul => '*',
+        };
+    }
+};
+/// The true-colour planes' key colour when `key` is on: their off-band pixels (pattern.fill16) are drawn in it.
+pub const TC_KEY: u16 = 0x0000;
 
 pub const BANDS = [_]u16{ 8, 16, 32, 64, 100 };
 /// The busy loop's iterations a frame (an LCG step each).
@@ -73,6 +91,8 @@ pub const Config = struct {
     raster: Raster = .off,
     load_i: u8 = 0,
     hud: bool = true,
+    blend: [NB_PLANES]Blend = .{ .alpha, .alpha, .alpha, .alpha }, // HW 1.22.0
+    key: bool = false, // the true-colour planes' off-band pixels transparent (HW 1.22.0)
 
     pub fn enabled(c: Config, p: usize) bool {
         return p < c.n;
@@ -107,6 +127,11 @@ pub const Config = struct {
             if (c.hasList(p)) b += LIST_BYTES;
         }
         return b;
+    }
+    /// Does any enabled plane blend or key (the HUD then says how).
+    pub fn blends(c: Config) bool {
+        for (0..c.n) |p| if (c.blend[p] != .alpha) return true;
+        return c.key;
     }
     pub fn fits(c: Config) bool {
         return c.vramBytes() <= VRAM_BYTES;
