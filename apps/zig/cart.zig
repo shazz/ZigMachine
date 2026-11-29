@@ -151,6 +151,7 @@ const scene = switch (opts.index) {
     166 => @import("scenes/badapple.zig"), // BAD APPLE!! (R90): a 1-bit film as row-transition edits, ZX0 blocks streamed off the disk; the shelf carries our synthetic test film, the real one is local-only
     167 => @import("scenes/badapple_tiles.zig"), // BAD APPLE!! TILES (R91): the same film as a per-block 8x8 tile dictionary (badapple/tiles.zig)
     168 => @import("scenes/badapple_poly.zig"), // BAD APPLE!! POLYGONS (R92): the same film as a polygon stream, an even-odd fill a frame (badapple/poly.zig)
+    170 => @import("scenes/planes_lab.zig"), // PLANES LAB (R100): what each enabled FRESCO plane costs: 0-4 planes, each NORM / OVERSCAN / TC / TC FULL, redraw static / full / a band, a copper or HBL raster, a CPU busy loop; read glass F11 / Shift+F11
     else => @compileError("bad cart index"),
 };
 

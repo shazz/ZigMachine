@@ -1,0 +1,82 @@
+{
+ "static": [
+  "5cc90f430bc25d0d",
+  "5cc90f430bc25d0d",
+  "5cc90f430bc25d0d"
+ ],
+ "static_nohud": [
+  "d6356df0a580a050",
+  "d6356df0a580a050",
+  "d6356df0a580a050"
+ ],
+ "full": [
+  "5e38ef2e2201c99f",
+  "90f2ca7fedcad68e",
+  "da749c960e60343d"
+ ],
+ "band": [
+  "f398a51eab41734b",
+  "f19f1da88b01b2ac",
+  "081005013c680cff"
+ ],
+ "none": [
+  "c4816a065114ee9b",
+  "c4816a065114ee9b",
+  "c4816a065114ee9b"
+ ],
+ "four_plain": [
+  "c72dc6bd0ee0579d",
+  "c72dc6bd0ee0579d",
+  "c72dc6bd0ee0579d"
+ ],
+ "four_digit": [
+  "c72dc6bd0ee0579d",
+  "c72dc6bd0ee0579d",
+  "c72dc6bd0ee0579d"
+ ],
+ "four_arrows": [
+  "c72dc6bd0ee0579d",
+  "c72dc6bd0ee0579d",
+  "c72dc6bd0ee0579d"
+ ],
+ "four": [
+  "658c35ec7d93c170",
+  "658c35ec7d93c170",
+  "658c35ec7d93c170"
+ ],
+ "four_full": [
+  "63322cb45f66a313",
+  "b4beffb030e16be1",
+  "3488d11783a0cb7b"
+ ],
+ "copper": [
+  "7e70201e3d65da9b",
+  "8ecc2a452991cdb0",
+  "bded3888cd22acf5"
+ ],
+ "hbl": [
+  "7e70201e3d65da9b",
+  "8ecc2a452991cdb0",
+  "bded3888cd22acf5"
+ ],
+ "copper_over": [
+  "dc8fc58b9f1eea8b",
+  "3bfc6f425a86dab3",
+  "a9d6905ddc15ae29"
+ ],
+ "hbl_over": [
+  "dc8fc58b9f1eea8b",
+  "3bfc6f425a86dab3",
+  "a9d6905ddc15ae29"
+ ],
+ "refused": [
+  "455b8781c266e108",
+  "1687279ba05342a5",
+  "1687279ba05342a5"
+ ],
+ "refused_ref": [
+  "455b8781c266e108",
+  "1687279ba05342a5",
+  "1687279ba05342a5"
+ ]
+}

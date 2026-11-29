@@ -54,6 +54,7 @@ _BY_CATEGORY = {
         "aurora_boot_peregrine",  # ...PEREGRINE's (R94): the card installs it as demo-aurora_boot.zmd
         "kestrel_boot",  # the boot screen prototype (prototypes/boot_screen/STUDY.md)
         "racer",  # Kestrel Racing M1 renderer spike (R82)
+        "planes_lab",  # what each enabled FRESCO plane costs (R100)
         "sb_spike",  # Suicide Barbie mix3 feasibility spike (textured triangles on CHISEL AFFINE)
     ),
     "demos": (  # the "zigmachine" screens that are shows, not tests

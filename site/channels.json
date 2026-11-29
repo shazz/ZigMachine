@@ -360,6 +360,11 @@
   "type": "amiga"
  },
  {
+  "tag": "planes_lab",
+  "title": "PLANES LAB",
+  "type": "zigmachine"
+ },
+ {
   "tag": "polkadots",
   "title": "POLKA DOTS",
   "type": "zigmachine"

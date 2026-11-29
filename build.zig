@@ -704,6 +704,7 @@ pub fn build(b: *std.Build) void {
         "demo-badapple_tiles", // 167 (was aurora boot variant F, dropped) — BAD APPLE!! TILES (R91): the same film as a per-block 8x8 tile dictionary, only the changed slots a frame, ZX0 blocks off the disk (synthetic test film on the shelf)
         "demo-badapple_poly", // 168 (was aurora boot variant G, retired) — BAD APPLE!! POLYGONS (R92): the same film as traced, simplified contours filled even-odd each frame, ZX0 blocks off the disk (synthetic test film on the shelf)
         "demo-aurora_boot_peregrine", // 169 (was aurora boot variant H, retired 27 Nov) — AURORA BOOT PEREGRINE (R94): cart 161's player and film for the PEREGRINE board (Zynq 7020): the lab's STOOPING falcon and the name "Peregrine", the sky, aurora, sound and timing KESTREL's (tools/boot/aurora_bake.py --bird peregrine, docs/boot/AURORA_BOOT.md "PEREGRINE")
+        "demo-planes_lab", // 170 — PLANES LAB (R100): a test cart for what each enabled FRESCO plane costs: 0-4 planes, each normal / overscan / true colour 320x200 / 400x280, redrawn static / every line / a band, a copper or CPU HBL raster, a CPU busy loop; glass F11 / Shift+F11 read the cost
     };
     for (cart_names, 0..) |name, idx| {
         if (name.len == 0) continue; // excluded cart (see note above)
