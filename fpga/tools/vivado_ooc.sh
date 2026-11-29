@@ -6,6 +6,7 @@
 # FLATTEN=none keeps every module's logic in it (an honest per-module bill, a little larger in total).
 # GENERIC="NAME=VALUE ..." sets the top's parameters (e.g. GENERIC="POLY=1" for zm_blit's POLY op).
 # HIER=1 also writes OUTDIR/hier.rpt, the utilisation by submodule (where the LUTs go).
+# INV=<ns> also writes OUTDIR/inv.rpt, every endpoint with less slack than that (tools/timing_families.py groups them).
 # Prints "TOP LUT FF BRAM-tiles DSP" (a tile = one RAMB36 or two RAMB18); the full report is OUTDIR/util.rpt. DEFINES like "FOO=1" (no -D).
 # e.g. PERIOD=10 IMPL=1 CLOCK=clk tools/vivado_ooc.sh zm_pokey build/ooc_pokey "" rtl/audio/zm_audio_frac.v rtl/audio/zm_pokey*.v
 # GENERICS="NAME=value ..." (env) sets the top's parameters (synth_design -generic), e.g. OVERLAP=3.
@@ -36,6 +37,7 @@ files=(); for f in "$@"; do files+=("$(realpath "$f")"); done; set -- "${files[@
     if [ -n "${PERIOD:-}" ]; then
         echo "report_timing_summary -file {$out/timing.rpt}"
         echo "report_timing -max_paths 5 -file {$out/paths.rpt}"
+        if [ -n "${INV:-}" ]; then echo "report_timing -max_paths 4000 -nworst 1 -unique_pins -slack_lesser_than $INV -file {$out/inv.rpt}"; fi
     fi
 } > "$out/build.tcl"
 export PATH=/opt/vivado/2026.1/Vivado/bin:$PATH LD_LIBRARY_PATH=$HOME/.local/lib/vivado-compat${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
