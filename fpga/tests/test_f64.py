@@ -61,16 +61,16 @@ def _table(brk: int = 0) -> Path:
     return out
 
 
-def _elf(name: str, src: str, inc: Path, arch: list[str], defs: tuple[str, ...] = ()) -> Path:
+def _elf(name: str, src: str, inc: Path, arch: list[str], defs: tuple[str, ...] = (), start: str = "tests/zmx/start.S") -> Path:
     elf = BUILD / f"{name}.elf"
     cmd = ["riscv64-unknown-elf-gcc", *arch, "-O2", "-nostdlib", "-ffreestanding", "-ffp-contract=off", *defs]
-    cmd += [f"-I{SRC}", f"-I{inc}", "-T", str(SRC / "link.ld"), str(FPGA / "tests/zmx/start.S"), str(SRC / src)]
+    cmd += [f"-I{SRC}", f"-I{inc}", "-T", str(SRC / "link.ld"), str(FPGA / start), str(SRC / src)]
     subprocess.run([*cmd, "-lgcc", "-Wl,--no-warn-rwx-segments", "-o", str(elf)], check=True, capture_output=True)
     return elf
 
 
-def _run(tb: Path, elf: Path) -> tuple[int, list[int], str]:
-    env = {**os.environ, "ZM_TB_CYCLES": "200000000"}
+def _run(tb: Path, elf: Path, irq: int = 0) -> tuple[int, list[int], str]:
+    env = {**os.environ, "ZM_TB_CYCLES": "200000000", "ZM_TB_IRQ": str(irq)}
     r = subprocess.run([str(tb), str(elf)], capture_output=True, text=True, timeout=900, check=False, env=env)
     return r.returncode, [int(v) for v in re.findall(r"^REPORT (\d+)$", r.stdout, re.MULTILINE)], r.stdout
 
@@ -83,8 +83,8 @@ def _hash(table: Path) -> int:
 def test_every_d_op_matches_the_reference(core: str) -> None:
     table = _table()
     code, rep, out = _run(_tb(core), _elf("f64_d", "f64.c", table, D_ARCH))
-    n, bad, dev_fma, dev_sgnj, h, traps = rep[0], *rep[-5:]
-    assert code == 0 and bad == 0, f"{bad} of {n} vectors wrong, first rows {rep[1:-5][:40]}\n{out[-2000:]}"
+    n, bad, dev_fma, dev_sgnj, h, _, traps = rep[0], *rep[-6:]
+    assert code == 0 and bad == 0, f"{bad} of {n} vectors wrong, first rows {rep[1:-6][:40]}\n{out[-2000:]}"
     assert n > 30000 and traps == 0 and h == _hash(table)
     assert dev_fma < 1000 and dev_sgnj == SGNJ_NAN_SIGN_KEPT, (dev_fma, dev_sgnj)
 
@@ -93,7 +93,9 @@ def test_every_d_op_matches_the_reference(core: str) -> None:
 def test_soft_float_hashes_as_the_fpu_and_the_host(core: str) -> None:
     table = _table()
     code, rep, out = _run(_tb(core), _elf("f64_soft", "f64.c", table, ["-march=rv32im_zicsr", "-mabi=ilp32"], ("-DF64_SOFT",)))
-    assert code == 0 and rep[-2] == _hash(table), out
+    assert code == 0 and rep[-3] == _hash(table), out
+    _, rep_d, _ = _run(_tb(core), _elf("f64_d", "f64.c", table, D_ARCH))
+    assert rep_d[-2] == rep[-2], f"the dependent chain: FPU {rep_d[-2]}, soft-float {rep[-2]}"
 
 
 @pytest.mark.parametrize("core", D_CORES or ["(no FpuD netlist)"])
@@ -102,6 +104,19 @@ def test_the_d_bus_is_the_32_bit_bus(core: str) -> None:
     assert code == 0, f"{code} checks failed: {rep}\n{out}"
     plain, rep_plain, _ = _run(_tb(PLAIN), _elf("bus", "bus.c", BUILD, ["-march=rv32imf_zicsr", "-mabi=ilp32f"]))
     assert plain == 0 and rep_plain == rep[: len(rep_plain)], (rep_plain, rep)  # the f32 core's shape, value for value
+
+
+@pytest.mark.parametrize("core", D_CORES or ["(no FpuD netlist)"])
+def test_interrupts_with_fp_commands_in_flight_change_nothing(core: str) -> None:
+    """A timer interrupt every 97 cycles lands on every kind of FP instruction (and on one waiting in
+    the command register of a `fpupipe` core): every vector and the dependent chain must be unchanged."""
+    table = _table()
+    elf = _elf("f64_irq", "f64.c", table, D_ARCH, ("-DF64_IRQ",), start="tests/f64/irq_start.S")
+    code, rep, out = _run(_tb(core), elf, irq=97)
+    _, soft, _ = _run(_tb(core), _elf("f64_soft", "f64.c", table, ["-march=rv32im_zicsr", "-mabi=ilp32"], ("-DF64_SOFT",)))
+    bad, chain, traps, irqs = rep[-7], rep[-3], rep[-2], rep[-1]
+    assert code == 0 and bad == 0 and traps == 0, f"{bad} vectors wrong under interrupts\n{out[-1500:]}"
+    assert chain == soft[-2] and irqs > 10000, (chain, soft[-2], irqs)
 
 
 _BREAK = pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")
@@ -119,7 +134,7 @@ def test_a_broken_reference_is_caught(brk: int) -> None:
     if not D_CORES:
         pytest.skip("needs a FpuD netlist")
     code, rep, _ = _run(_tb(D_CORES[0]), _elf(f"f64_brk{brk}", "f64.c", _table(brk), D_ARCH))
-    assert code == 1 and rep[-5] > 0, f"reference break {brk} went unnoticed"
+    assert code == 1 and rep[-6] > 0, f"reference break {brk} went unnoticed"
 
 
 @_BREAK
@@ -131,4 +146,4 @@ def test_a_broken_bridge_is_caught(mut: str) -> None:
         subprocess.run([str(FPGA / "vexgen/gen.sh"), spec], check=True, capture_output=True)
     code, rep, out = _run(_tb(name), _elf("bus_d", "bus.c", BUILD, D_ARCH, ("-DBUS_D",)))
     code2, rep2, _ = _run(_tb(name), _elf("f64_d", "f64.c", _table(), D_ARCH))
-    assert code != 0 or code2 != 0, f"bridge mutant {mut} went unnoticed: bus {rep}, f64 {rep2[-5:]}"
+    assert code != 0 or code2 != 0, f"bridge mutant {mut} went unnoticed: bus {rep}, f64 {rep2[-6:]}"

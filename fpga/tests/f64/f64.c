@@ -13,7 +13,7 @@
  *
  * REPORT lines, in order: the vector count; ten per unexpected mismatch for the first N_SHOWN (op, rm,
  * a hi/lo, result hi/lo, expected hi/lo, flags, expected flags); then the unexpected mismatches, the
- * FMA deviations, the sign-injection deviations, the hash, traps (start.S counts and skips: a core
+ * FMA deviations, the sign-injection deviations, the hash, the chain's hash, traps (start.S counts and skips: a core
  * without D traps on each D instruction). Exit 0, or 1 on a mismatch or a wrong hash. */
 #include <stdint.h>
 
@@ -26,6 +26,7 @@
 #endif
 
 volatile uint32_t zmx_traps; /* tests/zmx/start.S's trap counter */
+volatile uint32_t f64_irqs; /* irq_start.S's interrupt counter (F64_IRQ builds) */
 
 static void report(uint32_t v) { DEV[2] = v; }
 static double d_of(uint64_t b) { double d; __builtin_memcpy(&d, &b, 8); return d; }
@@ -138,6 +139,25 @@ static uint64_t plain(const f64_vec* v) {
     return (r & 0x7fffffffffffffffull) > 0x7ff0000000000000ull ? CANON_D : r; /* any NaN: the canonical one */
 }
 
+/* Back-to-back dependent f64 work through memory (fld -> op -> op -> fsd -> fld), the FPU's hazards and
+ * its command path under load: the D build's hash must be the soft build's (tests/test_f64.py). */
+static double ring[64];
+
+static uint32_t chain(void) {
+    double x = 0.5, y = 1.25, z = -3.0;
+    uint32_t h = F64_HASH0;
+    for (int i = 0; i < 64; i++) ring[i] = (double)(i - 32) / 7.0;
+    for (uint32_t i = 0; i < 4096; i++) {
+        x = ring[i & 63] * x + ring[(i * 5) & 63];
+        y = x / (y * y + 3.0);
+        z = __builtin_fabs(z - y) * 0.75 - x;
+        ring[(i * 3) & 63] = z - ring[i & 63];
+        if (x > 1e6 || x < -1e6) x = (double)(int32_t)(i & 255) - y;
+        h = f64_hash(f64_hash(f64_hash(h, bits_of(x)), bits_of(y)), bits_of(z));
+    }
+    return h;
+}
+
 int main(void) {
     uint32_t bad = 0, h = F64_HASH0;
 #ifndef F64_SOFT
@@ -158,6 +178,10 @@ int main(void) {
     report(0), report(0);
 #endif
     report(h);
+    report(chain());
     report(zmx_traps);
+#ifdef F64_IRQ
+    report(f64_irqs);
+#endif
     return bad != 0 || h != HASH3;
 }

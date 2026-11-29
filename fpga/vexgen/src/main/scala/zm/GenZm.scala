@@ -27,6 +27,7 @@ case class ZmArgs(
     historyRamSizeLog2: Int = 10, // DYNAMIC_TARGET's BTB: 2^n entries (TIMING_FABLE.md pass 3: 8 routes)
     fpu: Boolean = false, // RV32F, single precision only (fpga/CYCLES.md "f32 FPU")
     double: Boolean = false, // RV32D too (PEREGRINE only): a 64-bit D$ behind ZmDBus64's 32-bit Wishbone
+    fpuPipe: Boolean = false, // a register on the CPU -> FpuCore command (ZmFpuPipe.scala): the D core's timing
     brk: String = "", // a ZmDBus64 break-test mutant (tests/test_f64.py, ZM_RTL_BREAK=1), never a release core
     prefix: String = "", // prepended to every module name: a second core in the same SoC (the sound CPU)
     noDiv: Boolean = false, // Zmmul: MUL/MULH only, DIV/REM trap (the sound CPU: docs/hardware/FPGA_SOUND_CPU.md)
@@ -53,6 +54,7 @@ object GenZm {
       opt[Int]("historyRamSizeLog2").action((v, c) => c.copy(historyRamSizeLog2 = v))
       opt[Unit]("fpu").action((_, c) => c.copy(fpu = true))
       opt[Unit]("double").action((_, c) => c.copy(fpu = true, double = true))
+      opt[Unit]("fpuPipe").action((_, c) => c.copy(fpuPipe = true))
       opt[String]("brk").action((v, c) => c.copy(brk = v))
       opt[String]("prefix").action((v, c) => c.copy(prefix = v))
       opt[Unit]("noDiv").action((_, c) => c.copy(noDiv = true))
@@ -121,7 +123,7 @@ object GenZm {
   // multiplier is split in two DSPs a single mantissa (3 x 4 tiles a double); the register file is synchronous (BRAM).
   def fpuPlugin(a: ZmArgs): List[Plugin[VexRiscv]] =
     if (!a.fpu) Nil
-    else List(new FpuPlugin(externalFpu = false, p = FpuParameter(withDouble = a.double, mulWidthA = 24, mulWidthB = 17)))
+    else List(new FpuPlugin(externalFpu = a.fpuPipe, p = FpuParameter(withDouble = a.double, mulWidthA = 24, mulWidthB = 17)))
 
   def translator(a: ZmArgs): Plugin[VexRiscv] =
     if (a.seal) new ZmSealPlugin(ioRange = _.msb) else new StaticMemoryTranslatorPlugin(ioRange = _.msb)
@@ -172,6 +174,7 @@ object GenZm {
             p.dBus.setAsDirectionLess()
             val wb = if (a.double) ZmDBus64.toWishbone32(p.dBus, a.brk) else p.dBus.toWishbone()
             spinal.lib.master(wb).setName("dBusWishbone")
+          case p: FpuPlugin if a.fpuPipe => ZmFpuPipe.attach(p)
           case _ =>
         }
       }

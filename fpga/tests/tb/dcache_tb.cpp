@@ -17,6 +17,7 @@
 //   +40 r  data-bus read beats so far
 //   +44 r  read beats of +24 so far           +48 r  read beats of +28 so far (tests/f64/bus.c: an IO
 //          load touches its own word only, never the other half of a 64-bit D$ word)
+//   +52 w  clears the timer interrupt that ZM_TB_IRQ=<n> (env) raises every n cycles (tests/f64/irq_start.S)
 // Prints REPORT lines, then "EXIT <code> CYCLES <n>"; exits with the program's code (2 on a timeout).
 #include <cstdint>
 #include <cstdio>
@@ -39,6 +40,8 @@ uint64_t cycle = 0, watched = 0, writes = 0, reads = 0, beats = 0, dev_reads[2] 
 uint32_t watch = 1;  // no line: lines are 32-byte aligned
 uint32_t dev_word = 0, win_cycles = 0, store_wait = 0, read_wait = 0;
 int exit_code = -1;
+uint64_t irq_every = 0;
+bool irq = false;
 
 uint8_t* at(uint32_t a) { return a - kRam < kRamSize ? &ram[a - kRam] : nullptr; }
 
@@ -97,6 +100,7 @@ void write(uint32_t a, uint32_t v, unsigned sel) {
     if (a == kDev + 16) watch = v & ~31u, watched = 0;
     if (a == kDev + 24) dev_word = v;
     if (a == kDev + 28) win_cycles = v;
+    if (a == kDev + 52) irq = false;
     uint8_t* p = at(a);
     for (int b = 0; p && b < 4; b++)
         if (sel >> b & 1) p[b] = (uint8_t)(v >> (8 * b));
@@ -137,12 +141,15 @@ int main(int argc, char** argv) {
     if (argc < 2 || !load_elf(argv[1])) return std::printf("usage: dcache_tb <elf> [store wait]\n"), 3;
     store_wait = argc > 2 ? (uint32_t)std::strtoul(argv[2], nullptr, 0) : 0;
     read_wait = argc > 3 ? (uint32_t)std::strtoul(argv[3], nullptr, 0) : 0;
+    irq_every = std::getenv("ZM_TB_IRQ") ? std::strtoull(std::getenv("ZM_TB_IRQ"), nullptr, 0) : 0;
     VVexRiscv cpu;
     cpu.externalResetVector = kRam;
     cpu.timerInterrupt = cpu.softwareInterrupt = cpu.externalInterruptArray = 0;
     Bus ib, db;
     for (; cycle < kTimeout && exit_code < 0; cycle++) {
         cpu.reset = cycle < 16;
+        if (irq_every && cycle % irq_every == 0) irq = true;
+        cpu.timerInterrupt = irq;
         cpu.iBusWishbone_ACK = ib.ack, cpu.iBusWishbone_DAT_MISO = ib.miso, cpu.iBusWishbone_ERR = 0;
         cpu.dBusWishbone_ACK = db.ack, cpu.dBusWishbone_DAT_MISO = db.miso, cpu.dBusWishbone_ERR = 0;
         cpu.clk = 0;
