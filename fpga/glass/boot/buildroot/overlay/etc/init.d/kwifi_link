@@ -1,0 +1,30 @@
+# kwifi_link: S99wifi's cfg80211 link check (R95), sourced by it (not an S?? script: rcS skips it).
+# PEREGRINE 28-29 Nov: a join can complete with BSSID 00:00:00:00:00:00 (wpa.log) when wpa_supplicant's own scans
+# fail (CTRL-EVENT-SCAN-FAILED ret=-52): cfg80211 WARNs (sme.c) and keeps the link "Not connected." while DHCP and
+# traffic work, so the OSD shows no Wi-Fi. What fixed it on the board, every time: one scan that SUCCEEDS, then the
+# join. So: scan until one succeeds (SCAN_TRIES, 2 s apart), then join; at most LINK_MAX rejoins (run/relinked counts).
+LINK_MAX=${KWIFI_LINK_MAX:-3}
+SCAN_TRIES=${KWIFI_SCAN_TRIES:-5}
+
+# True once `iw dev wlan0 scan` succeeds (it fills cfg80211's BSS table), false after SCAN_TRIES failures.
+scan_ok() {
+    i=0
+    while [ $i -lt $SCAN_TRIES ]; do
+        iw dev wlan0 scan >/dev/null 2>&1 && return 0
+        i=$((i + 1))
+        sleep 2
+    done
+    return 1
+}
+
+# The carrier is up but cfg80211 says not connected: scan, then join again (LINK_MAX times at most). True when it acted.
+check_link() {
+    [ "$(cat $SYS/class/net/wlan0/carrier 2>/dev/null)" = 1 ] || return 1
+    n=$(cat $RUN/relinked 2>/dev/null)
+    n=${n:-0}
+    [ "$n" -lt $LINK_MAX ] || return 1
+    case "$(iw dev wlan0 link 2>/dev/null)" in "Not connected"*) ;; *) return 1 ;; esac
+    echo $((n + 1)) > $RUN/relinked
+    scan_ok || log "no scan succeeded before the rejoin ($SCAN_TRIES tries)"
+    join && log "carrier up but cfg80211 says not connected: scanned, joined again ($((n + 1))/$LINK_MAX)"
+}

@@ -16,9 +16,9 @@ cp $here/kwifi_modprobe $r/usr/lib/kwifi/modprobe
 cp $S/brcmfmac43143.bin $r/lib/firmware/brcm/; cp $S/regulatory.db $S/regulatory.db.p7s $r/lib/firmware/
 cp $S/wpa_supplicant $S/iw $S/wpa_cli $r/usr/sbin/; cp $S/libnl-3.so.200 $S/libnl-genl-3.so.200 $r/usr/lib/
 o=$repo/fpga/glass/boot/buildroot/overlay/etc/init.d
-cp $o/S99wifi $o/kwifi_usb $o/S99glass $r/etc/init.d/  # kwifi_usb: S99wifi's USB half, sourced (R80)
+cp $o/S99wifi $o/kwifi_usb $o/kwifi_link $o/S99glass $r/etc/init.d/  # kwifi_usb: S99wifi's USB half, sourced (R80)
 find $r -type d -exec chmod 755 {} +   # the kernel chmods existing dirs to the archive's modes
-chmod 755 $r/usr/lib/kwifi/modprobe $r/etc/init.d/S99wifi $r/etc/init.d/S99glass $r/usr/sbin/*; chmod 644 $r/usr/lib/kwifi/*.ko $r/etc/init.d/kwifi_usb
+chmod 755 $r/usr/lib/kwifi/modprobe $r/etc/init.d/S99wifi $r/etc/init.d/S99glass $r/usr/sbin/*; chmod 644 $r/usr/lib/kwifi/*.ko $r/etc/init.d/kwifi_usb $r/etc/init.d/kwifi_link
 (cd $r && find . -mindepth 1 | sed 's|^\./||' | sort | cpio -o -H newc -R 0:0 --quiet) > $w/wifi.cpio
 dd if="$1" of=$w/base.cpio bs=64 skip=1 status=none
 cat $w/base.cpio $w/wifi.cpio > $w/all.cpio
