@@ -111,3 +111,11 @@ PEREGRINE_SYS125: Final = replace(KESTREL_V13_ASTRO, sys_mhz=125.0)
 # 100 MHz (sys WNS +0.548) and at the card's 111.1 MHz (+0.121). Not the release until the board plan passes.
 PEREGRINE_ZIGGY: Final = replace(KESTREL_V13_ASTRO, cpu_core=ziggy_core(32, 4, zmx2=True))
 PEREGRINE_ZIGGY_SYS111: Final = replace(PEREGRINE_ZIGGY, sys_mhz=1000 / 9)
+
+# PEREGRINE's f64 (R85 improvement 5, docs/hardware/boards/PEREGRINE_F64.md): improvement 3's ZIGGY with RV32D
+# (vexgen `double,fpupipe,roundpipe`) and BARD with the f32 FPU and a 32 KB D$. 100 MHz only: sys WNS +0.090
+# (build C); f64 does not close at 111.1 with the stock FpuCore. PEREGRINE_BARD_FPU_SYS111: the BARD half alone.
+PEREGRINE_F64: Final = replace(
+    PEREGRINE_ZIGGY, cpu_core="VexRiscv_I16w2D32w4SealFpuDZmx2EPR.v", sound_core="VexRiscv_SndNdD32Dyn8SxFpu.v"
+)
+PEREGRINE_BARD_FPU_SYS111: Final = replace(PEREGRINE_ZIGGY_SYS111, sound_core="VexRiscv_SndNdD32Dyn8SxFpu.v")
