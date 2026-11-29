@@ -2462,3 +2462,40 @@ texture in the first record (a second record format later, the reserved u16 mark
 **Consequences:** +926 LUT, +698 FF, +5 DSP in CHISEL (5,040 LUT, +0.393 ns routed at 111.1 MHz, OOC). The fill
 becomes CHISEL's pixel rate. The board firmware must clear bit 8 on a CHISEL without POLY before any cart makes it
 its default (ABI_RULES section 5: today every board reports every bit), so the racer's use is opt-in (key `P`, Shift+P; first `/`, moved 29 Nov because glass maps US-QWERTY key positions and `/` never reached the cart from a French AZERTY keyboard).
+
+## 2026-11-29 — Blend modes (HW 1.22.0): ALPHA / ADD / SUB / MUL a plane, a true-colour key, the machine's mixer as the spec
+
+**Status:** accepted on `feat/peregrine-tc7a` (R1, R85 improvement 7a; board test pending, Matt)
+**Context:** Matt, 29 Nov: true colour becomes PEREGRINE's first-class format for 3D demos. A plane could only
+source-over its RGBA (an additive glow faked by a bright colour at low alpha looks like a dirty window), and a
+true-colour plane was always opaque. The register block (0x00..0x7F) had only four free half-words left, and the
+browser's stacked canvases can only draw source-over (CSS has no saturating subtract, and the rounding would be
+the GPU's).
+**Decision:**
+- **ABI**: `REG_BLEND` (0x02, u16: a nibble a plane, mode [1:0], key [2], bit 3 ignored) and `REG_TC_KEY`
+  (0x5A, u16, ONE key for every keyed plane: there is no room for four). Both read per line after the line's
+  handler; the copper cannot write them. Capability bit 10 `fresco_blend` (9 is left to the VU branch).
+- **Maths** (per channel, P = round(c a / 255) as source-over already did): ALPHA P + (d (256 - a) >> 8),
+  ADD min(255, d + P), SUB max(0, d - P), MUL d (256 - a + P) >> 8. a = 0 is the identity in every mode, white
+  is MUL's identity. MUL, not HALF-add: it costs no DSP (the mixer's second multiplier takes (256 - a + P)
+  instead of (256 - a), with P registered a stage earlier) and is the operation a lighting map needs; HALF is
+  ALPHA at a = 128 to within a rounding step.
+- **The span**: a mode applies where its plane draws on the line (the window, or the whole raster for a full
+  mode); elsewhere the layer only carries what lies under it (the PFB keeps BACKGROUND and lower planes'
+  borders) and is mixed ALPHA. Without this, an ADD plane over an overscan picture adds its borders twice.
+- **The key** compares the raw 565 pixel, before the fade, and writes RGBA 0.
+- **The machine is the spec** (machine/video_blend.zig): its own 800x280 mixer picture (at 0x20000, the
+  machine's part of the memory) is what the browser shows once a mode is set, what composite_hash.mjs and the
+  dirty-line proof hash, and what vmix (rebuilt independently from the PFBs + per-line records) and the RTL
+  must equal. ALPHA-only carts keep the canvases (identical bytes: union_intro_main's pin did not move).
+- **Hardware** behind `zm_video_comp` BLEND / SocParams `fresco_blend` (KESTREL's gateware and synthesised
+  compositor netlist identical to origin/main's); the board declares the bit from a boot probe (FRESCO's
+  read-back of register word 0 answers only in a BLEND build).
+**Alternatives considered:** BLEND bits in FB_MODE's spare high bits (a cart comparing FB_MODE == 5 would
+break); four keys in the palette's unused entry 0 of a true-colour plane (the painter has no palette read on a
+565 line); per-frame modes (a handler could not split a plane's lines between ALPHA and ADD, and the copper
+already reads TC registers per line); CSS mix-blend-mode in the browser (no SUB, GPU rounding).
+**Consequences:** +272 LUT, +258 FF, 0 DSP, 0 BRAM on the compositor (OOC on the 7020, OVERLAP 3, placed at
+8 ns: 2,785 LUT, +0.458 ns vs 2,513 / +0.661). The sweep is two clocks longer at its end. A cart that blends
+must ask `zg.caps.has(.fresco_blend)` (KESTREL and older PEREGRINE bits mix ALPHA). An overscan plane with
+closed borders in a non-ALPHA mode applies its mode to its border lines too (documented).
