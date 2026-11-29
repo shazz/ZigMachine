@@ -1,7 +1,9 @@
 # PEREGRINE 3D unit: the scenarios (R85)
 
-Status: **brainstorm notes**, 24 Nov 2026 (Matt + lead session). Nothing is measured yet; every cost below is an
-estimate. The scenario list itself is ROADMAP R85; this file keeps the comparison and the reasoning.
+Status: **phase A measured** (29 Nov 2026): the racer's stages on PEREGRINE, Aura for Laura part by part, OOC
+LUT/DSP/BRAM per scenario, the BRAM allocation, the VU ISA and the phase B recommendation are in
+`PEREGRINE_3D_PHASE_A.md`; the costs below are the 24 Nov brainstorm's estimates, kept for the reasoning. The
+scenario list itself is ROADMAP R85.
 
 The model is the PS2: ZIGGY = the EE (game code), a "VU" = transform / clip / light / setup, CHISEL = the GS
 (fill + texture). Matt's rules (23 Nov): no ARM / NEON in the render path (ASTROLABE stays a batch maths
@@ -134,7 +136,8 @@ Matt's favourite PS2 demo, source in `prototypes/aura_re/AuraSource` (local stud
 
 What it changes:
 1. **S4 is out** for this kind of demo: one part in six is T&L. The VU was used as a general SIMD computer.
-2. **S3 must be f32 SIMD, not Q16**: the VU is 4-wide float and all of Aura's microcode is float. A faithful VU-class
+2. **S3 must be f32 SIMD, not Q16**: the VU is 4-wide float and all of Aura's microcode is float. **Revised by
+   phase A (29 Nov)**: read part by part, only the metaball tunnel's 1/z needs f32; a Q16 4-lane MAC is the base. A faithful VU-class
    core is ~4x the f32 FPU (2,348 LUT measured) plus DSPs: ~8-12k LUT [e]. Fits the 7020's ~36k free.
 3. **The GS side is the bigger gap**: render to texture, bilinear filtering, alpha blending of full-screen textured
    quads several times a frame, a 640x512 true-colour frame (see TRUECOLOR_PLANE.md). CHISEL today: palette fills,
