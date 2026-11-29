@@ -23,17 +23,29 @@
 // after it, reading pair m only once m < `avail` (every pair below it is final in the line
 // buffer), so a pass's paint and mix overlap. The pipeline never stalls, only the issue does:
 // each stage is a plain shift, so the data stays with its valid bit. GATE 0 is KESTREL's sweep.
+//
+// BLEND (PEREGRINE, HW 1.22.0, machine/video_blend.zig is the spec): the sweep's layer may be mixed by
+// another rule than source-over, `mode` (ALPHA 0, ADD 1, SUB 2, MUL 3), on the pairs of its span (the
+// whole row if `full`, else the window's pairs 40..359; none unless `drawn`), ALPHA elsewhere. Per
+// channel, with P = round(c a / 255) as above: ADD min(255, d + P), SUB max(0, d - P),
+// MUL d (256 - a + P) >> 8. MUL's multiplier needs P, so the BLEND pipeline is two stages longer:
+// 3 = c a, 4 = P registered, 5 = d times (256 - a) or (256 - a + P), 6 = the result written.
+// BLEND 0 is KESTREL's 4-stage mixer, whose logic it leaves as it was.
 `default_nettype none
 
 module zm_video_mix #(
     parameter [23:0] TUBE = 24'h000000,    // black (site/css/crt.css .container), {B, G, R}
-    parameter integer GATE = 0             // 1: read pair m only once m < avail (PEREGRINE)
+    parameter integer GATE = 0,            // 1: read pair m only once m < avail (PEREGRINE)
+    parameter integer BLEND = 0            // 1: the blend modes (PEREGRINE)
 ) (
     input  wire        clk,
     input  wire        rst,
     input  wire        start,              // one clock: sweep the line buffer
     input  wire        first,              // over the tube, not the accumulator
     input  wire [9:0]  avail,              // GATE: the pairs below it may be read
+    input  wire [1:0]  mode,               // BLEND: the sweep's rule on its span (held through the sweep)
+    input  wire        drawn,              // ... the layer's plane drew this line
+    input  wire        full,               // ... over the whole row, not the window
     output wire        busy,
     output reg         done,               // one clock: the sweep's last write landed
     output wire [8:0]  lb_raddr,
@@ -57,7 +69,13 @@ module zm_video_mix #(
     reg        v1, v2, v3, v4;
     reg [8:0]  m1, m2, m3, m4;
     assign lb_raddr = m;
-    assign busy = run || v1 || v2 || v3 || v4;
+    wire       vb5, vb6;                   // BLEND's two more stages (0 without)
+    wire [8:0] mb6;
+    wire [47:0] mixed_b;
+    assign busy = run || v1 || v2 || v3 || v4 || vb5 || vb6;
+    // The stage that writes the accumulator, and the one before it (a free sweep ends on its gap).
+    wire       vw = BLEND != 0 ? vb6 : v4, vw1 = BLEND != 0 ? vb5 : v3;
+    wire [8:0] mw = BLEND != 0 ? mb6 : m4;
 
     wire       adv;                        // this clock reads pair m
     generate
@@ -80,13 +98,14 @@ module zm_video_mix #(
         {v3, m3} <= {v2 && !rst, m2};
         {v4, m4} <= {v3 && !rst, m3};
         // A gated sweep has bubbles, so its end is the last pair leaving stage 4, not a gap.
-        done <= v4 && (GATE != 0 ? m4 == PAIRS - 1 : !v3) && !rst;
+        done <= vw && (GATE != 0 ? mw == PAIRS - 1 : !vw1) && !rst;
     end
 
     // The accumulator line: D between the sweeps of one line.
     wire [47:0] acc_rdata, mixed;
-    zm_video_sdpram #(.AW(9), .DW(48)) u_acc (.clk(clk), .we({6{v4 || ld_we}}), .waddr(v4 ? m4 : ld_addr),
-        .wdata(v4 ? mixed : ld_data), .raddr(run ? m : st_raddr), .rdata(acc_rdata));
+    wire [47:0] mixed_w = BLEND != 0 ? mixed_b : mixed;
+    zm_video_sdpram #(.AW(9), .DW(48)) u_acc (.clk(clk), .we({6{vw || ld_we}}), .waddr(vw ? mw : ld_addr),
+        .wdata(vw ? mixed_w : ld_data), .raddr(run ? m : st_raddr), .rdata(acc_rdata));
     assign st_rdata = acc_rdata;
     reg [63:0] l_r;
     reg [47:0] dst;
@@ -112,6 +131,58 @@ module zm_video_mix #(
             reg [7:0] o;
             always @(posedge clk) o <= p[7:0] + ov[15:8];
             assign mixed[i * 8 +: 8] = o;
+        end
+    endgenerate
+
+    // --- BLEND: the six-stage pipeline (machine/video_blend.zig channel) ---
+    generate
+        if (BLEND != 0) begin : g_blend
+            localparam integer WX0 = ZM_RASTER_BORDER_X / 2, WX1 = WX0 + ZM_RASTER_VIS_WIDTH / 2;
+            // The pair's rule, decided at issue and carried with it: the span is the window's pairs or the row.
+            wire       inspan = drawn && (full || (m >= WX0 && m < WX1));
+            reg [1:0]  md1, md2, md3, md4, md5;
+            reg        r5, r6;
+            reg [8:0]  n5, n6;
+            always @(posedge clk) begin
+                {md1, md2, md3, md4, md5} <= {inspan ? mode : 2'd0, md1, md2, md3, md4};
+                {r5, n5} <= {v4 && !rst, m4};
+                {r6, n6} <= {r5 && !rst, n5};
+            end
+            assign {vb5, vb6, mb6} = {r5, r6, n6};
+            for (i = 0; i < 6; i = i + 1) begin : bch
+                wire [7:0] a = l_r[32 * (i / 3) + 24 +: 8];
+                wire [7:0] c = l_r[32 * (i / 3) + 8 * (i % 3) +: 8];
+                wire [7:0] d = dst[i * 8 +: 8];
+                (* use_dsp = "yes" *) reg [15:0] pm;
+                reg [7:0] a3, d3, a4, d4, p4, d5, p5;
+                always @(posedge clk) begin
+                    pm <= c * a;
+                    {a3, d3} <= {a, d};
+                end
+                wire [16:0] r = pm + 17'd128;
+                wire [16:0] p = (r + (r >> 8)) >> 8;      // round(pm / 255)
+                always @(posedge clk) {a4, d4, p4} <= {a3, d3, p[7:0]};
+                // d times (256 - a), or (256 - a + P) for MUL: at most 256, so the product is 16 bits + 1.
+                wire [8:0] k = 9'd256 - {1'b0, a4} + (md4 == 2'd3 ? {1'b0, p4} : 9'd0);
+                (* use_dsp = "yes" *) reg [16:0] ov;
+                always @(posedge clk) begin
+                    ov <= d4 * k;
+                    {d5, p5} <= {d4, p4};
+                end
+                wire [8:0] add = {1'b0, d5} + {1'b0, p5};
+                wire [8:0] sub = {1'b0, d5} - {1'b0, p5};
+                reg [7:0] o;
+                always @(posedge clk) case (md5)
+                    2'd0: o <= p5 + ov[15:8];
+                    2'd1: o <= add[8] ? 8'd255 : add[7:0];
+                    2'd2: o <= sub[8] ? 8'd0 : sub[7:0];
+                    default: o <= ov[15:8];
+                endcase
+                assign mixed_b[i * 8 +: 8] = o;
+            end
+        end else begin : g_alpha
+            assign {vb5, vb6, mb6} = 11'd0;
+            assign mixed_b = 48'd0;
         end
     endgenerate
 endmodule

@@ -54,6 +54,7 @@ class SocParams:
     vivado_directives: str = "fit_timing"  # the place/route set the board closes timing with
     astro: bool = False  # ASTROLABE's mailbox (soc/zm_astro.py): one RAMB36 + ~164 LUT, glass serves it
     fresco_overlap: int = 0  # FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP): 0 = KESTREL's
+    fresco_blend: bool = False  # FRESCO's blend modes + true-colour key (zm_video_comp.v BLEND, HW 1.22.0, R1): 0 = KESTREL's
     chisel_poly: bool = False  # CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0, R85 S2): ~+800 LUT, +5 DSP; 0 = KESTREL's
 
     def __post_init__(self) -> None:
@@ -90,6 +91,7 @@ class SocParams:
             "astro": self.astro,
             "fresco_overlap": self.fresco_overlap,
             "chisel_poly": self.chisel_poly,
+            "fresco_blend": self.fresco_blend,
         }
 
 
@@ -142,3 +144,9 @@ PEREGRINE_SYS111_POLY: Final = replace(PEREGRINE_SYS111, chisel_poly=True)
 # 100 MHz with everything (improvement 5's f64 ZIGGY + BARD, FRESCO overlap, POLY).
 PEREGRINE_ALL_SYS111: Final = replace(PEREGRINE_BARD_FPU_SYS111, fresco_overlap=3, chisel_poly=True)
 PEREGRINE_ALL_F64: Final = replace(PEREGRINE_F64, fresco_overlap=3, chisel_poly=True)
+
+# R85 improvement 7a (29 Nov, "true colour first-class"): FRESCO's blend modes (ALPHA / ADD / SUB / MUL a plane)
+# and the true-colour key (R1, HW 1.22.0; docs/hardware/HW_API.md "Blend modes"), on KESTREL's SoC and on the
+# 111.1 MHz combination. Candidates: soc/boards.py's release pointer does not move.
+PEREGRINE_BLEND: Final = replace(KESTREL_V13_ASTRO, fresco_blend=True)
+PEREGRINE_ALL_BLEND_SYS111: Final = replace(PEREGRINE_ALL_SYS111, fresco_blend=True)

@@ -23,7 +23,7 @@ OLD_FLAGS = (
 # placed with `fit` (fit_timing failed to place it at 100 % slices).
 BOARD_FLAGS = OLD_FLAGS.replace("fit_timing", "fit") + " --astro"
 KEYS = ("cpu_netlist", "sound_core", "blit", "sound_cpu", "posted", "no_read_bypass", "ziggy_reads",
-        "sys_mhz", "comp_mhz", "vivado_directives", "astro", "fresco_overlap")  # fmt: skip
+        "sys_mhz", "comp_mhz", "vivado_directives", "astro", "fresco_overlap", "fresco_blend")  # fmt: skip
 
 
 def _ns(argv: list[str]) -> dict[str, object]:
@@ -67,6 +67,15 @@ def test_peregrines_fresco_moves_only_the_compositors_overlap() -> None:
     assert board_soc.PEREGRINE_FRESCO_SYS111 == dataclasses.replace(board_soc.PEREGRINE_SYS111, fresco_overlap=3)
     args = parse_args(["--target", "z7", "--board", "peregrine", "--release", "--fresco-overlap", "3"])
     assert args.fresco_overlap == 3 and args.blit
+
+
+def test_peregrines_blend_moves_only_the_compositors_blend() -> None:
+    """R85 improvement 7a: the candidates are KESTREL's SoC and the 111.1 MHz combination with BLEND."""
+    assert not board_soc.KESTREL_V13_ASTRO.fresco_blend and not board_soc.PEREGRINE_ALL_SYS111.fresco_blend
+    assert board_soc.PEREGRINE_BLEND == dataclasses.replace(board_soc.KESTREL_V13_ASTRO, fresco_blend=True)
+    assert board_soc.PEREGRINE_ALL_BLEND_SYS111 == dataclasses.replace(board_soc.PEREGRINE_ALL_SYS111, fresco_blend=True)
+    args = parse_args(["--target", "z7", "--board", "peregrine", "--release", "--fresco-blend"])
+    assert args.fresco_blend and not parse_args(["--target", "z7", "--board", "peregrine", "--release"]).fresco_blend
 
 
 def test_the_netlists_live_in_build_vexgen() -> None:

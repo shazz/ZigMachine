@@ -39,6 +39,12 @@
 // (a tag RAM beside it); a `fill` pass bumps the generation instead of painting 400 pairs, and a
 // read whose tag is old returns the CLEAR colour, which is what the fill would have left there.
 // Every 255th fill (and the first after a reset) is a real one, so an old tag never comes round.
+//
+// BLEND (PEREGRINE, HW 1.22.0, R1; 0 = KESTREL, whose logic it leaves as it was): a PLANE pass folds its row
+// by the plane's BLEND mode (taken from the register with the command: no copper REG writes it, and the
+// line's handler ran before the take) over the span its plane draws on the line, from the latched mode and
+// stride as machine/video.zig renderPlane dispatches them (zm_video_mix.v BLEND); a true-colour pixel equal
+// to TC_KEY is transparent where the plane's key bit is set (zm_video_paint.v KEY).
 `default_nettype none
 
 module zm_video_comp #(
@@ -46,6 +52,7 @@ module zm_video_comp #(
     // tube too (site/css/crt.css); soc/zm_video_pipe.py passes it down explicitly.
     parameter [23:0] TUBE = 24'h000000,
     parameter integer OVERLAP = 0,
+    parameter integer BLEND = 0,
     // OVERLAP bit 1's generation counter width (1..8): 8 on the board; the tests shrink it so a
     // wrap, and so the real fill that guards it, happens every few lines (tests/test_rtl_video_overlap.py).
     parameter integer LAZY_GW = 8
@@ -129,7 +136,7 @@ module zm_video_comp #(
     wire [4:0] cop_hs_word;
     wire [3:0] cop_hs_be;
     wire [31:0] cop_hs_wdata;
-    zm_video_regs u_regs (
+    zm_video_regs #(.BLEND(BLEND)) u_regs (
         .clk(clk), .cpu_we(cpu_we && reg_sel), .cpu_word(cpu_waddr[4:0]), .cpu_be(cpu_be),
         .cpu_wdata(cpu_wdata), .cop_we(cop_hs_we), .cop_word(cop_hs_word), .cop_be(cop_hs_be),
         .cop_wdata(cop_hs_wdata), .cpu_rword(cpu_rword), .cpu_rdata(cpu_rdata), .beam_upd(beam_upd),
@@ -258,7 +265,7 @@ module zm_video_comp #(
     assign rd_req_len = cop_busy ? cop_rd_len : fetching ? pl_rd_len : rw_rd_len;
     wire pp_paint_on;
     wire [8:0] pp_front;
-    zm_video_planepath u_pp (
+    zm_video_planepath #(.BLEND(BLEND)) u_pp (
         .clk(clk), .rst(rst), .latch(latch), .start(pl_go), .plane(plane), .wplane(take ? cmd_plane : plane),
         .py(line), .regs(regs), .cop_flick(cop_flick), .lb_we(cop_lb_we), .lb_val(cop_lb_val),
         .lb_row(cop_lb_row), .lmode(pl_mode), .lstride(pl_stride), .done(pl_done),
@@ -318,8 +325,29 @@ module zm_video_comp #(
         .wr_req_addr(rw_req_addr), .wr_req_len(rw_req_len), .wr_dat_valid(rw_dat_valid),
         .wr_dat_ready(!wb_busy && wr_dat_ready), .wr_dat(rw_dat),
         .wr_busy(wr_busy), .st_raddr(st_raddr), .st_lb_rdata(lb_rdata), .st_acc_rdata(acc_rdata));
-    zm_video_mix #(.TUBE(TUBE), .GATE(OVERLAP % 2)) u_mix (
+    // BLEND: the pass's rule and its plane's span on this line (zm_video_mix.v), held from the take.
+    wire [1:0] mix_mode;
+    wire mix_drawn, mix_full;
+    generate
+        if (BLEND != 0) begin : g_blend
+            reg [1:0] bl_mode = 2'd0;
+            reg bl_plane = 1'b0;
+            always @(posedge clk) if (take) begin
+                bl_mode <= regs[ZM_REG_BLEND * 8 + cmd_plane * 4 +: 2];
+                bl_plane <= cmd_op == 3'd1;
+            end
+            wire known = pl_mode >= 8'd1 && pl_mode <= 8'd6;
+            assign mix_full = pl_mode == 8'd1 || pl_mode == 8'd4 || pl_mode == 8'd6
+                || (pl_mode == 8'd3 && pl_stride >= ZM_RASTER_WIDTH) || (!known && pl_stride == ZM_STRIDE_FULLSCREEN);
+            assign mix_drawn = bl_plane && (mix_full || (line >= ZM_RASTER_BORDER_Y && line < ZM_RASTER_BORDER_Y + ZM_HEIGHT));
+            assign mix_mode = bl_mode;
+        end else begin : g_alpha
+            assign {mix_mode, mix_drawn, mix_full} = 4'd0;
+        end
+    endgenerate
+    zm_video_mix #(.TUBE(TUBE), .GATE(OVERLAP % 2), .BLEND(BLEND)) u_mix (
         .clk(clk), .rst(rst), .start(start_mix), .first(mix_first), .avail(mix_avail), .busy(mix_busy), .done(mix_done),
+        .mode(mix_mode), .drawn(mix_drawn), .full(mix_full),
         .lb_raddr(mix_raddr), .lb_rdata(lb_rdata), .ld_we(ld_acc_we), .ld_addr(ld_addr), .ld_data(ld_acc_data),
         .st_raddr(st_raddr), .st_rdata(acc_rdata));
 endmodule

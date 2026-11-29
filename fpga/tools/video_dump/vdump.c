@@ -75,14 +75,22 @@ static void frame(int rec) {
     if (rec) vd_dump_pfb(&e->memory);
     w2c_cart_frame(&e->cart, 16.6f);
     if (rec) vd_dump_mem(&e->memory);
+    if (rec) w2c_machine_hwMixBegin(&e->machine);
     for (u32 p = 0; p < planes; p++) {
         if (!w2c_cart_isPlaneEnabled(&e->cart, p)) continue;
         mask |= 1u << p;
         vd_pass_start(&e->memory, p + 1);
         w2c_machine_hwRenderPlane(&e->machine, p);
         vd_pass_end(&e->memory);
+        if (rec) {
+            uint8_t lines[ZM_RASTER_HEIGHT];
+            for (u32 y = 0; y < ZM_RASTER_HEIGHT; y++) lines[y] = (uint8_t)w2c_machine_hwMixLine(&e->machine, p, y);
+            vd_blend(p, lines);
+            w2c_machine_hwMixPlane(&e->machine, p);
+        }
         if (rec) vd_dump_pfb(&e->memory);
     }
+    if (rec && mask) vd_dump_pic(&e->memory, (uint32_t)w2c_machine_hwMixPtr(&e->machine));
     if (rec) vd_end(&e->memory, mask);
 }
 
