@@ -1,5 +1,5 @@
 """VU1's block size and timing (docs/hardware/studies/PEREGRINE_VU.md section 7): soc/zm_vu.py's VU (the core, its IO
-fence, the I/D arbiter, the map, the register block, the posted HP bridge) and the HP2 arbiter it shares with CHISEL,
+fence, the I/D arbiter, the map, the register block, the posted HP bridge) and the HP2 share with CHISEL (soc/zm_axi_share.py),
 written as one Verilog top with its buses as ports (CHISEL's AXI master, the HP2 side, ZIGGY's window, VBASE), then
 Vivado out of context (tools/vivado_ooc.sh), on PEREGRINE's part.
 
@@ -14,12 +14,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from litex.soc.interconnect import axi
 from migen import Module, Signal
 from migen.fhdl.verilog import convert
 
 FPGA = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FPGA))
+from soc.zm_axi_share import AXIShare
 from soc.zm_hp import hp_interface
 from soc.zm_vu import VU, VU_CORE
 
@@ -51,7 +51,7 @@ def main() -> None:
     vbase = Signal(32)
     blit, hp2 = hp_interface(), hp_interface()
     top.submodules.vu = vu = VU(src, vbase, core=a.core.resolve())
-    top.submodules.arb = axi.AXIArbiter([blit, vu.axi], hp2)
+    top.submodules.arb = AXIShare([blit, vu.axi], hp2)
     ios = _signals(blit) | _signals(hp2) | _signals(vu.cart) | {vbase}
     (a.out / "zm_vu_top.v").write_text(str(convert(top, ios=ios, name="zm_vu_top")))
     files = [str(a.out / "zm_vu_top.v"), *src.files]

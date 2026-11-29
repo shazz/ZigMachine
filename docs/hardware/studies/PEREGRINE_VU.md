@@ -207,7 +207,8 @@ through one (the band cores' binning, Aura's VU parts).
 ## 7. The SoC plan (decided 29 Nov, not built yet)
 
 - **Bus: HP2, shared with CHISEL** (the lead), behind a posted-store buffer (soc/zm_hp_posted.py, 8 deep: blocking stores
-  cost +80 %, section 2). One port also orders the VU's list writes before CHISEL's reads of it. ACP is a later option
+  cost +80 %, section 2). The port does not order the VU's list writes before CHISEL's reads (reads and writes are
+  shared separately): the DONE fence does (below). ACP is a later option
   once its write visibility to HP0 and HP2 readers is verified.
 - **The program ships on the cart's disk** (Matt, 29 Nov: per cart, like a PS2 game's own VU microcode; not on the
   card like BARD's snd.bin). The cart reads it from its disk into its own memory at start (4 KiB aligned) and the
@@ -229,9 +230,19 @@ through one (the band cores' binning, Aura's VU parts).
 
 - KESTREL's release SoC is unchanged: its generated .xdc, Vivado script and build script are byte for byte the same with
   and without this code, its .v differs only by the date and LiteX's hierarchy-comment order. PEREGRINE with `--blit
-  --chisel-poly --vu1` elaborates; CHISEL then reaches HP2 through `axi.AXIArbiter([CHISEL, VU], HP2)`.
-- Proofs: tests/test_vu_soc.py (Migen: the map, the fault, the kick, DONE after the stores; two mutants caught),
-  test_vu_frame.py's server-loop case (the program the cart's disk ships, `apps/zig/racer_vu_serve.zig`: kicked through
+  --chisel-poly --vu1` elaborates; CHISEL then reaches HP2 through `AXIShare([CHISEL, VU], HP2)` (soc/zm_axi_share.py).
+- **The HP2 share** (soc/zm_axi_share.py): LiteX's `AXIArbiter` hands a channel over only when its master has nothing
+  outstanding; CHISEL keeps single-beat reads in flight back to back, so the VU starved for a whole fill
+  (tests/test_axi_share.py measures it: past 1,500 cycles an access). AXIShare shares the port a transaction at a time,
+  round robin, both masters in flight (R beats and B responses routed by order FIFOs, every request on the port's one
+  AXI ID so the slave answers in order): beside a CHISEL-like stream the VU's accesses complete in < 400 cycles with the
+  right data and the stream keeps at least a beat in 8 each way; a mutant routing R by the last issuer is caught.
+- Proofs: tests/test_vu_soc.py (Migen: the map, the fault, a program window past LIN refused, a refill burst through
+  the registered map stays ONE AXI burst, the kick, DONE after the stores; two mutants caught);
+  **tests/test_vu_block.py: the whole block in Verilator** (tests/vu/block_top.py: the real core, map, fence, registers,
+  posted bridge, AXIShare and the DDR model; tests/tb/vu_block_tb.cpp as ZIGGY on VU_WINDOW): the cart's snapshot at 0,
+  the server program at PROG, two kicks of the race and the city jobs: their answers, POLY lists and break lists = the
+  cart's serve byte for byte (race: 1.17 M cold, 0.62 M warm); the mulsh mutant caught; test_vu_frame.py's server-loop case (the program the cart's disk ships, `apps/zig/racer_vu_serve.zig`: kicked through
   VU_REGS, it answers the race frame as the cart did; its footprint in cart RAM is ~108 KB, stack after .bss).
 - **VuMap is registered**: combinational, its compares and add were 21 logic levels between the core's bus and the
   bridge (-1.915 ns at 9 ns, routed OOC). Registered, a beat costs one more clock: the DXBAY job +7 % (1.158 -> 1.243 M,
@@ -242,14 +253,18 @@ through one (the band cores' binning, Aura's VU parts).
 |---|---|---|---|---|---|---|---|
 | VuD16Dyn8SxZmxT (chosen), map combinational | 2,952 | 2,159 | 12 | 4 | -1.915 | 1.158 M | the map into the bridge |
 | VuD16Dyn8SxZmxT, map registered | 2,966 | 2,294 | 12 | 4 | -0.056 | 1.243 M | in the core: PC -> regfile address |
-| **the same, with the release's fit_timing directives** (TIMING_DIRECTIVES=1) | **2,923** | **2,311** | **12** | **4** | **+0.216** | **1.243 M** | timing-clean, above the +0.2 ns margin |
+| the same, with the release's fit_timing directives (TIMING_DIRECTIVES=1), LiteX's AXIArbiter | 2,923 | 2,311 | 12 | 4 | +0.216 | 1.243 M | met (one run) |
+| **chosen: registered map + AXIShare + the PROG bound, release directives** | **2,990** | **2,264** | **12** | **4** | **+0.085** | **1.243 M** | met (one run), under the +0.2 margin: the core's execute -> mtvec / fetch PC |
+| the same, default directives | 2,997 | 2,272 | 12 | 4 | -0.527 | | the core's execute -> fetch PC |
+| the same, static predictor, release directives | 3,011 | 2,177 | 11 | 4 | +0.013 | 1.323 M | no better: noise |
 | + relaxpc | 2,942 | 2,315 | 12 | 4 | -0.219 | 1.257 M | in the core: RS2 compare -> regfile |
 | + regfile and history in LUTRAM | 3,330 | 2,398 | 10 | 4 | -0.252 | 1.243 M | in the core |
 | static predictor (VuD16SxZmxT) | | | | | -0.013 | 1.323 M (+6.5 %) | in the core: execute -> fetch PC |
 
   With Vivado's default directives what is left is VexRiscv's own execute-to-fetch paths; with the directives the board's
   release builds with (place ExtraTimingOpt, phys_opt and route AggressiveExplore: soc/zm_z7.py fit_timing) the block
-  closes at 111.1 MHz with +0.216 ns, the chosen core and the dynamic predictor kept. Run to run the OOC moves by ~0.1-0.2
+  meets 111.1 MHz in both runs (+0.216 ns, then +0.085 with AXIShare), the chosen core and the dynamic predictor kept;
+  the OOC top leaves CHISEL's side of AXIShare as bare ports, so its muxes are timed only from the VU's side. Run to run the OOC moves by ~0.1-0.2
   ns, and inside the full SoC (~90 % LUT with every improvement) it can close lower: the static predictor is the
   fallback (+6.5 % cycles).
 
@@ -289,7 +304,8 @@ feeds them: transform / clip / sort, then bin per band.
 - ZIGGY with the VU: the OSD frame minus C + A: 2.99 - 2.23 = 0.76 Mc, plus ~0.1 Mc to post the job and fire the list,
   plus what runs outside the OSD (~0.7 Mc): **~1.5-1.6 Mc paused**; a racing frame adds the tick (T ~0.32 Mc, phase A):
   **~1.8-1.9 Mc racing**.
-- The VU: **1.16 M** on a DXBAY race frame of 690 polygons (section 5), 1.28-1.45 M with HP2 busy, beside ZIGGY.
+- The VU: **1.24 M** on a DXBAY race frame of 690 polygons with the registered map (section 7; 1.16 M without), about
+  1.35-1.55 M with HP2 busy (section 5's sensitivity), beside ZIGGY.
 - CHISEL: the POLY fill, ~0.5-0.7 Mc, beside both.
 - So a race frame becomes **ZIGGY-bound at ~1.8-1.9 Mc: ~58-60 fps**, at the edge of the 60 fps band (~1.9-2.3 Mc at
   111.1 MHz), against 30.1 today, with one frame of latency. The VU keeps ~0.4-0.6 Mc of headroom; ZIGGY's tick + HUD is

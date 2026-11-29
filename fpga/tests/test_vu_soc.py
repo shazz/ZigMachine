@@ -14,7 +14,7 @@ import os
 
 import pytest
 from litex.soc.interconnect import wishbone
-from migen import Module, Mux, Signal, run_simulation
+from migen import If, Module, Mux, Signal, run_simulation
 from test_hp_posted import LATENCY, SIZE, SLOW, Sim, ddr_word
 
 from soc.zm_hp import CPU_BASE, WishboneHP, hp_interface
@@ -45,6 +45,8 @@ class Bench(Module):
                                     map_break)  # fmt: skip
         self.comb += [fault.eq(self.map.fault), fadr.eq(self.map.fault_adr)]
         self.submodules.ram = ZMSimAXIRAM(SIZE, [ddr], latency=LATENCY, wr32=True)
+        self.ars = Signal(16)  # AR handshakes: a refill must stay one burst through the registered map
+        self.sync += If(hp.ar.valid & hp.ar.ready, self.ars.eq(self.ars + 1))
         tick, slot = Signal(max=SLOW), Signal()  # a slow write channel: the VU's stores back up in the buffer
         self.sync += tick.eq(Mux(tick == SLOW - 1, 0, tick + 1))
         self.comb += [
@@ -54,8 +56,9 @@ class Bench(Module):
         ]  # fmt: skip
 
 
-def _beat(bus: wishbone.Interface, addr: int, value: int | None = None) -> Sim:
+def _beat(bus: wishbone.Interface, addr: int, value: int | None = None, cti: int = 0) -> Sim:
     yield bus.adr.eq(addr >> 2)
+    yield bus.cti.eq(cti)
     yield bus.we.eq(value is not None)
     yield bus.dat_w.eq(value or 0)
     yield bus.sel.eq(0xF)
@@ -102,6 +105,27 @@ def test_the_vu_sees_the_carts_memory_at_its_offsets_and_its_program_at_prog() -
     assert got == {"back": 0x11111111, "lin": 0x11111111, "prog": 0x22222222}
 
 
+def test_a_refill_burst_through_the_registered_map_is_one_axi_burst() -> None:
+    """VexRiscv's line refill (8 beats, cti 010 ... 111) crosses VuMap's register a beat at a time; the bridge must still
+    see one burst (one AR of the line), and the words must be the line's."""
+    b, got = Bench(), {"data": []}
+    line = 0x400
+
+    def vu() -> Sim:
+        yield from _setup(b)
+        for i in range(8):
+            yield from _beat(b.vu, line + 4 * i, 0xD00 + i)
+        for _ in range(300):  # the stores drain (a read waits for them anyway)
+            yield
+        before = yield b.ars
+        for i in range(8):
+            got["data"].append((yield from _beat(b.vu, line + 4 * i, cti=0b111 if i == 7 else 0b010)))
+        got["ars"] = (yield b.ars) - before
+
+    _run(b, vu())
+    assert got == {"data": [0xD00 + i for i in range(8)], "ars": 1}
+
+
 def _fault_run(map_break: str = "") -> dict[str, int]:
     b, got = Bench(map_break), {}
 
@@ -122,6 +146,20 @@ def test_an_access_outside_both_windows_faults_writes_nothing_and_holds_the_vu()
     got = _fault_run()
     assert got["ddr"] == 0 and got["held"] == 1
     assert got["fault"] == (1 << 31) | ((LIN_BYTES + 0x10) >> 2)
+
+
+def test_a_program_window_past_the_carts_memory_is_no_window() -> None:
+    b, got = Bench(), {}
+
+    def vu() -> Sim:
+        for word, v in ((PROG, LIN_BYTES - 0x800), (PSIZE, PSIZE_BYTES), (LIN, LIN_BYTES), (CTRL, 1)):
+            yield from _beat(b.cart, 0x95000000 + 4 * word, v)
+        yield
+        yield from _beat(b.vu, PROG_WINDOW + 0x10, 0x44444444)  # inside PSIZE, but PROG + PSIZE > LIN
+        got["held"] = yield b.regs.faulted
+
+    _run(b, vu())
+    assert got["held"] == 1
 
 
 def test_a_kick_shows_the_job_to_the_vu_and_its_done_store_waits_for_its_stores() -> None:

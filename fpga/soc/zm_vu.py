@@ -5,10 +5,10 @@
   structs are valid as they are), [PROG_WINDOW, + PSIZE) its program (image + bss + stack, which the CART loaded from
   its own disk into its memory at linear offset PROG: per cart, like a PS2 game's VU microcode), VU_REGS its registers
   (soc/zm_vu_regs.py). Anything else faults: the access is answered with 0 / dropped, FAULT latches its address and
-  the VU is held in reset. The program is the cart's, so the fence is the cart's linear memory, never the 32 MiB
+  the VU is held in reset. A program window that does not lie inside [0, LIN) (PROG + PSIZE > LIN) is no window. The program is the cart's, so the fence is the cart's linear memory, never the 32 MiB
   window (BARD's image sits at +14 MiB).
-- **Its memory port** is HP2, shared with CHISEL through an AXI arbiter (`axi.AXIArbiter`: one master a channel, until
-  its requests are answered), behind posted stores (soc/zm_hp_posted.py, 8 deep: blocking stores cost the VU +107 %).
+- **Its memory port** is HP2, shared with CHISEL a transaction at a time with both in flight (soc/zm_axi_share.py),
+  behind posted stores (soc/zm_hp_posted.py, 8 deep: blocking stores cost the VU +107 %).
 - **Ordering**: the VU's stores to its registers (DONE) wait until its posted stores are in DDR (soc/zm_io_fence.py on
   its D-bus), so ZIGGY never sees a job answered before its list is in DDR, and CHISEL reads the list only after ZIGGY
   saw DONE. ZIGGY's kick (JOB) is an IO store, held by ZIGGY's own fence until the job's words are in DDR.
@@ -26,6 +26,7 @@ from litex.soc.interconnect import axi, wishbone
 from migen import ClockSignal, If, Instance, Mux, ResetSignal, Signal
 
 from gen import memmap as mm
+from soc.zm_axi_share import AXIShare
 from soc.zm_hp import WishboneHP, hp_interface
 from soc.zm_io_fence import IOFence
 from soc.zm_vu_regs import VuRegs
@@ -71,10 +72,12 @@ class VuMap(LiteXModule):
         a = up.adr[:30]
         off = Signal(30)  # the word offset in the program window
         in_lin, in_prog, in_regs = Signal(), Signal(), Signal()
+        prog_ok = Signal()  # the program window lies inside the cart's memory (registered: PROG + PSIZE <= LIN)
+        self.sync += prog_ok.eq(prog + psize <= lin)
         self.comb += [
             off.eq(a - (PROG_WINDOW >> 2)),
             in_lin.eq(a < lin[2:]) if break_ != "nofence" else in_lin.eq(a[28:30] == 0),  # the mutant: the whole low GiB
-            in_prog.eq((a[28:30] == PROG_WINDOW >> 30) & (off < psize[2:])),
+            in_prog.eq((a[28:30] == PROG_WINDOW >> 30) & (off < psize[2:]) & prog_ok),
             in_regs.eq(a[18:30] == VU_REGS >> 20),
         ]
         busy, t_mem, t_regs, t_bad = Signal(), Signal(), Signal(), Signal()
@@ -129,8 +132,9 @@ class VU(LiteXModule):
 
 
 def share_hp2(soc: SoC, blit_axi: axi.AXIInterface, hp2: axi.AXIInterface) -> None:
-    """CHISEL's AXI master and the VU's onto HP2 (one master a channel until its requests are answered)."""
-    soc.vu_hp2 = axi.AXIArbiter([blit_axi, soc.zm_vu.axi], hp2)
+    """CHISEL's AXI master and the VU's onto HP2, a transaction at a time each with both in flight (soc/zm_axi_share.py:
+    LiteX's AXIArbiter starved the VU for a whole fill, tests/test_axi_share.py)."""
+    soc.vu_hp2 = AXIShare([blit_axi, soc.zm_vu.axi], hp2)
 
 
 def add_vu(soc: SoC, platform: Platform, core: Path = VU_CORE) -> axi.AXIInterface:
