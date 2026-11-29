@@ -30,7 +30,7 @@ TB = FPGA / "tests/tb/dcache_tb.cpp"
 D_CORES = sorted(p.stem.removeprefix("VexRiscv_") for p in VEXGEN.glob("VexRiscv_*FpuD*.v"))
 PLAIN = "I16w2D32w4SealFpuZmx2E"  # improvement 3's core: the f32 FPU, no D
 MUTANTS = ["wide_one_beat", "halves_swapped", "io_both_words"]  # ZmDBus64's break_ names
-FPU_MUTANTS = ["add_exp12", "mul_exp1", "back_carry", "merge_grant", "single_early", "div_pre"]  # FpuParameter.zmBrk (vexgen/patches/fpucore_timing111.patch)
+FPU_MUTANTS = ["add_exp12", "mul_exp1", "back_carry", "merge_grant", "single_early", "div_pre", "add_zero"]  # FpuParameter.zmBrk (vexgen/patches/fpucore_timing111.patch)
 # sign injections of a NaN rs1 whose b would change its sign (f64_gen.c's 3 NaN edges): FpuCore keeps it
 SGNJ_NAN_SIGN_KEPT = 96
 TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc", "cc") if shutil.which(t) is None]

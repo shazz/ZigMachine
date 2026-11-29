@@ -120,6 +120,37 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        val shiftOverflow = (shiftBy >= p.internalMantissaSize+1+addExtraBits)
        val passThrough = shiftOverflow || (input.rs1.isZero) || (input.rs2.isZero)
  
+@@ -1446,7 +1446,7 @@
+     }
+ 
+     class OhOutput extends MathOutput{
+-      val shift = UInt(log2Up(p.internalMantissaSize+1+addExtraBits+1) bits)
++      val shift = UInt(log2Up(p.internalMantissaSize+1+addExtraBits+1) bits); val mantZero = p.addPipe generate Bool()
+     }
+ 
+     val oh = new Area {
+@@ -1460,7 +1460,7 @@
+ //      output.shiftOh := shiftOh
+ 
+       val shift = OHToUInt(shiftOh)
+-      output.shift := shift
++      output.shift := shift; if (p.addPipe) output.mantZero := (if (p.zmBrk == "add_zero") output.xyMantissa(0, 8 bits) === 0 else output.xyMantissa === 0)
+     }
+ 
+ 
+@@ -1481,10 +1481,10 @@
+       output.mantissa := (xyMantissa |<< shift)
+       output.exponent := xyExponent -^ shift + 1
+       output.forceInfinity := (input.rs1.isInfinity || input.rs2.isInfinity)
+-      output.forceZero := xyMantissa === 0 || (input.rs1.isZero && input.rs2.isZero)
++      output.forceZero := (if (p.addPipe) input.mantZero else xyMantissa === 0) || (input.rs1.isZero && input.rs2.isZero)
+       output.infinityNan :=  (input.rs1.isInfinity && input.rs2.isInfinity && (input.rs1.sign ^ input.rs2.sign))
+       output.forceNan := input.rs1.isNan || input.rs2.isNan || output.infinityNan
+-      output.xyMantissaZero := xyMantissa === 0
++      output.xyMantissaZero := (if (p.addPipe) input.mantZero else xyMantissa === 0)
+     }
+ 
+     val result = new Area {
 @@ -1524,18 +1524,18 @@
    val merge = new Area {
      val inputs = ArrayBuffer[Stream[MergeInput]]()
@@ -174,7 +205,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        nx := True
        uf := True
        val doMin = input.roundMode.mux(
-@@ -1737,6 +1737,58 @@
+@@ -1737,6 +1737,60 @@
      }
      discardCount
    }
@@ -184,6 +215,8 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
 +  // magnitude compare that stage already makes): the shifter stage picks one by exp21's sign instead of
 +  // subtracting and negating in front of its 56-bit barrel shift. |rs2 - rs1| is rs1 - rs2 when the difference
 +  // is negative, so the count is the same number; no latency. Edits on existing lines, as roundPipe's.
++  // Also addPipe: "the sum is zero" (a 57-bit compare) registered by the stage that finds the leading one (oh),
++  // where norm compared again in front of the result's special flag and so of roundPipe's shift count.
 +  // mulPipe: the multiplier's normalisation picks its exponent forms instead of computing them: the sum stage
 +  // (sum2, beside its mantissa adder) registers what norm derives from the exponent for both outcomes of the
 +  // one-bit normalisation shift (exp and exp + 1: the biased result, the underflow compare), and norm selects
@@ -227,7 +260,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
 +  }
 +  def singleEarly(steps : Int) : Int = if (!p.singleFast) 0 else if (p.zmBrk == "single_early") steps - 2 else steps
 +  // zmBrk: tests/test_f64.py's ZM_RTL_BREAK mutants (vexgen brk=add_exp12 | mul_exp1 | back_carry | merge_grant |
-+  // single_early | div_pre): the wrong difference, exp for exp + 1, the carry ignored, every valid input's count
++  // single_early | div_pre | add_zero (the sum's zero flag from its low byte)): the wrong difference, exp for exp + 1, the carry ignored, every valid input's count
 +  // ORed, the single-precision units stopped two steps short, the divider's two exponent forms swapped. "" in
 +  // every real core.
  }
