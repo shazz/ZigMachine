@@ -4,6 +4,7 @@
 # lines, so every core without it is the same netlist, byte for byte.
 #   addPipe: the adder's alignment shift count from two registered differences (no latency).
 #   mulPipe: the multiplier's exponent forms for both normalisation outcomes, registered a stage early (no latency).
+#   backPipe: the rounding's overflow/underflow compares for exp and exp + 1, registered a stage early (no latency).
 diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
 --- a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
 +++ b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
@@ -21,7 +22,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        val output = input.haltWhen(!isCommited).swapPayload(new Sum2Output())
        output.payload.assignSomeByName(input.payload)
 -      output.mulC := sum
-+      output.mulC := sum; if (p.mulPipe) { val e1 = input.exp + 1; val thr = muxDouble[UInt](input.format)(exponentOne + exponentOne - 1023 - 53) (exponentOne + exponentOne - 127 - 24); output.expP1 := e1; output.expM0 := (input.exp - exponentOne).resized; output.expM1 := (e1 - exponentOne).resized; output.uf0 := input.exp < thr; output.uf1 := e1 < thr }
++      output.mulC := sum; if (p.mulPipe) { val e1 = input.exp + 1; val thr = muxDouble[UInt](input.format)(exponentOne + exponentOne - 1023 - 53) (exponentOne + exponentOne - 127 - 24); output.expP1 := e1; output.expM0 := (input.exp - exponentOne).resized; output.expM1 := ((if (p.zmBrk == "mul_exp1") input.exp else e1) - exponentOne).resized; output.uf0 := input.exp < thr; output.uf1 := e1 < thr }
      }
  
      val norm = new Area{
@@ -63,7 +64,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        output.payload.assignSomeByName(input.payload)
        output.absRs1Bigger := absRs1Bigger
 -      output.rs1ExponentBigger := rs1ExponentBigger
-+      output.rs1ExponentBigger := rs1ExponentBigger; if (p.addPipe) { output.exp21 := exp21; output.exp12 := input.rs1.exponent -^ input.rs2.exponent }
++      output.rs1ExponentBigger := rs1ExponentBigger; if (p.addPipe) { output.exp21 := exp21; output.exp12 := (if (p.zmBrk == "add_exp12") exp21 else input.rs1.exponent -^ input.rs2.exponent) }
      }
  
      class ShifterOutput extends AddInput{
@@ -78,7 +79,47 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        val shiftOverflow = (shiftBy >= p.internalMantissaSize+1+addExtraBits)
        val passThrough = shiftOverflow || (input.rs1.isZero) || (input.rs2.isZero)
  
-@@ -1737,6 +1737,17 @@
+@@ -1535,7 +1535,7 @@
+   class RoundFront extends MergeInput{
+     val mantissaIncrement = Bool()
+     val roundAdjusted = Bits(2 bits)
+-    val exactMask = UInt(p.internalMantissaSize + 2 bits)
++    val exactMask = UInt(p.internalMantissaSize + 2 bits); val leUfs, gtOf, ltUf = p.backPipe generate Bits(2 bits)
+   }
+ 
+   val roundFront = new Area {
+@@ -1571,7 +1571,7 @@
+ 
+     output.mantissaIncrement := mantissaIncrement
+     output.roundAdjusted := roundAdjusted
+-    output.exactMask := exactMask
++    output.exactMask := exactMask; if (p.backPipe) backPre(input.value.exponent, input.format, output.leUfs, output.gtOf, output.ltUf)
+   }
+ 
+   val roundBack = new Area{
+@@ -1613,10 +1613,10 @@
+     if(p.withDouble) when(input.format === FpuFormat.FLOAT) { borringRound := (input.value.mantissa(30 downto 29) ## input.value.mantissa(28 downto 0).orR)}
+ 
+     val borringCase = input.value.exponent === ufSubnormalThreshold && borringRound.asUInt < threshold
+-    when(!math.special && (math.exponent <= ufSubnormalThreshold || borringCase) && roundAdjusted.asUInt =/= 0){
++    when(!math.special && (bk(math.exponent <= ufSubnormalThreshold, leUfs, math, input.value) || borringCase) && roundAdjusted.asUInt =/= 0){
+       uf := True
+     }
+-    when(!math.special && math.exponent > ofThreshold){
++    when(!math.special && bk(math.exponent > ofThreshold, gtOf, math, input.value)){
+       nx := True
+       of := True
+       val doMax = input.roundMode.mux(
+@@ -1635,7 +1635,7 @@
+     }
+ 
+ 
+-    when(!math.special && math.exponent < ufThreshold){
++    when(!math.special && bk(math.exponent < ufThreshold, ltUf, math, input.value)){
+       nx := True
+       uf := True
+       val doMin = input.roundMode.mux(
+@@ -1737,6 +1737,32 @@
      }
      discardCount
    }
@@ -93,6 +134,21 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
 +  // one-bit normalisation shift (exp and exp + 1: the biased result, the underflow compare), and norm selects
 +  // by the product's top bit. The same values, a mux where two carry chains stood in front of the merge and
 +  // roundPipe's shift count; no latency.
++  // backPipe: roundBack's overflow and underflow compares on the rounded exponent, which is the input's
++  // exponent or that plus one (the mantissa increment's carry): roundFront registers the three compares
++  // for both (bit 0: exp, bit 1: exp + 1, at the exponent's width, as the adder wraps) and roundBack picks
++  // by the carry, read as the exponent's bit 0 having flipped. The compares leave the end of the 64-bit
++  // rounding adder; no latency.
++  def backPre(exp : UInt, format : FpuFormat.C, leUfs : Bits, gtOf : Bits, ltUf : Bits) : Unit = {
++    val e = List(exp, exp + 1)
++    leUfs := B(e.map(_ <= muxDouble[UInt](format)(exponentF64Subnormal)(exponentF32Subnormal)))
++    gtOf := B(e.map(_ > muxDouble[UInt](format)(exponentF64Infinity-1)(exponentF32Infinity-1)))
++    ltUf := B(e.map(_ < muxDouble[UInt](format)(exponentF64Subnormal-52+1)(exponentF32Subnormal-23+1)))
++  }
++  def bk(plain : => Bool, pre : Bits, rounded : FpuFloat, in : FpuFloat) : Bool =
++    if (p.backPipe) ((rounded.exponent(0) ^ in.exponent(0)) ? pre(if (p.zmBrk == "back_carry") 0 else 1) | pre(0)) else plain
++  // zmBrk: tests/test_f64.py's ZM_RTL_BREAK mutants of these three (vexgen brk=add_exp12 | mul_exp1 | back_carry):
++  // the wrong difference, exp for exp + 1, the carry ignored. "" in every real core.
  }
  
  
@@ -104,7 +160,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/Interface.scala b/src/main/scala/vexri
                           withDiv : Boolean = true,
                           withSqrt : Boolean = true,
 -                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false){
-+                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false, addPipe : Boolean = false, mulPipe : Boolean = false){
++                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false, addPipe : Boolean = false, mulPipe : Boolean = false, backPipe : Boolean = false, zmBrk : String = ""){
  
    val internalMantissaSize = if(withDouble) 52 else 23
    val storeLoadType = HardType(Bits(if(withDouble) 64 bits else 32 bits))

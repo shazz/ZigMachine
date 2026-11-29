@@ -31,8 +31,9 @@ case class ZmArgs(
     roundPipe: Boolean = false, // FpuParameter.roundPipe (vexgen/patches/fpucore_round_pipe.patch)
     addPipe: Boolean = false, // FpuParameter.addPipe (vexgen/patches/fpucore_timing111.patch): the adder's shift count
     mulPipe: Boolean = false, // FpuParameter.mulPipe (the same patch): the multiplier's exponent forms a stage early
+    backPipe: Boolean = false, // FpuParameter.backPipe (the same patch): the rounding's overflow/underflow compares
     dMux: Boolean = false, // DataCacheConfig.earlyDataMux: the D$'s way mux in MEMORY, registered (the 64-bit load path)
-    brk: String = "", // a ZmDBus64 break-test mutant (tests/test_f64.py, ZM_RTL_BREAK=1), never a release core
+    brk: String = "", // a ZmDBus64 or FpuCore (zmBrk) break-test mutant (tests/test_f64.py, ZM_RTL_BREAK=1), never a release core
     prefix: String = "", // prepended to every module name: a second core in the same SoC (the sound CPU)
     noDiv: Boolean = false, // Zmmul: MUL/MULH only, DIV/REM trap (the sound CPU: docs/hardware/FPGA_SOUND_CPU.md)
     zmx: Boolean = false, // ZM-X v1 custom ops (docs/hardware/studies/KESTREL_NEXT_ISA.md): ZmXPlugin + ZmMulPlugin's mulsh
@@ -62,6 +63,7 @@ object GenZm {
       opt[Unit]("roundPipe").action((_, c) => c.copy(roundPipe = true))
       opt[Unit]("addPipe").action((_, c) => c.copy(addPipe = true))
       opt[Unit]("mulPipe").action((_, c) => c.copy(mulPipe = true))
+      opt[Unit]("backPipe").action((_, c) => c.copy(backPipe = true))
       opt[Unit]("dMux").action((_, c) => c.copy(dMux = true))
       opt[String]("brk").action((v, c) => c.copy(brk = v))
       opt[String]("prefix").action((v, c) => c.copy(prefix = v))
@@ -131,7 +133,12 @@ object GenZm {
   // multiplier is split in two DSPs a single mantissa (3 x 4 tiles a double); the register file is synchronous (BRAM).
   def fpuPlugin(a: ZmArgs): List[Plugin[VexRiscv]] =
     if (!a.fpu) Nil
-    else List(new FpuPlugin(externalFpu = a.fpuPipe, p = FpuParameter(withDouble = a.double, mulWidthA = 24, mulWidthB = 17, roundPipe = a.roundPipe, addPipe = a.addPipe, mulPipe = a.mulPipe)))
+    else List(new FpuPlugin(externalFpu = a.fpuPipe, p = fpuParameter(a)))
+
+  def fpuParameter(a: ZmArgs) = FpuParameter(
+    withDouble = a.double, mulWidthA = 24, mulWidthB = 17, roundPipe = a.roundPipe,
+    addPipe = a.addPipe, mulPipe = a.mulPipe, backPipe = a.backPipe, zmBrk = a.brk
+  )
 
   def translator(a: ZmArgs): Plugin[VexRiscv] =
     if (a.seal) new ZmSealPlugin(ioRange = _.msb) else new StaticMemoryTranslatorPlugin(ioRange = _.msb)

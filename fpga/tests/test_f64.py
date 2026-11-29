@@ -28,6 +28,7 @@ TB = FPGA / "tests/tb/dcache_tb.cpp"
 D_CORES = sorted(p.stem.removeprefix("VexRiscv_") for p in VEXGEN.glob("VexRiscv_*FpuD*.v"))
 PLAIN = "I16w2D32w4SealFpuZmx2E"  # improvement 3's core: the f32 FPU, no D
 MUTANTS = ["wide_one_beat", "halves_swapped", "io_both_words"]  # ZmDBus64's break_ names
+FPU_MUTANTS = ["add_exp12", "mul_exp1", "back_carry"]  # FpuParameter.zmBrk (vexgen/patches/fpucore_timing111.patch)
 # sign injections of a NaN rs1 whose b would change its sign (f64_gen.c's 3 NaN edges): FpuCore keeps it
 SGNJ_NAN_SIGN_KEPT = 96
 TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc", "cc") if shutil.which(t) is None]
@@ -148,3 +149,15 @@ def test_a_broken_bridge_is_caught(mut: str) -> None:
     code, rep, out = _run(_tb(name), _elf("bus_d", "bus.c", BUILD, D_ARCH, ("-DBUS_D",)))
     code2, rep2, _ = _run(_tb(name), _elf("f64_d", "f64.c", _table(), D_ARCH))
     assert code != 0 or code2 != 0, f"bridge mutant {mut} went unnoticed: bus {rep}, f64 {rep2[-6:]}"
+
+
+@_BREAK
+@pytest.mark.parametrize("mut", FPU_MUTANTS)
+def test_a_broken_fpu_timing_stage_is_caught(mut: str) -> None:
+    """addpipe, mulpipe and backpipe each registered a value a stage early: the wrong value there must fail vectors."""
+    name = f"F64Brk_{mut}"
+    if not (VEXGEN / f"VexRiscv_{name}.v").exists():
+        spec = f"{name}:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe,addpipe,mulpipe,backpipe,brk={mut}"
+        subprocess.run([str(FPGA / "vexgen/gen.sh"), spec], check=True, capture_output=True)
+    code, rep, _ = _run(_tb(name), _elf("f64_d", "f64.c", _table(), D_ARCH))
+    assert code == 1 and rep[-6] > 0, f"FPU mutant {mut} went unnoticed: {rep[-6:]}"
