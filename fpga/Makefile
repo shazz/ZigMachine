@@ -122,10 +122,18 @@ vexgen-peregrine-f64:
 		SndNdD32Dyn8SxFpu:16384:2:32768:2:snd,nodiv,dynpred,h8,shex,fpu
 
 # PEREGRINE R85 improvement 6 phase C: VU1, the async geometry core (docs/hardware/studies/PEREGRINE_VU.md): BARD's
-# Dyn8Sx shape with the divider, ZM-X v1 and the scratchpad port, modules prefixed ZmVu_. tests/test_vu_bench.py runs it.
+# Dyn8Sx shape (I$ 16 KB, D$ 8 KB) with the divider, ZM-X v1 and the scratchpad port, modules prefixed ZmVu_.
+# tests/test_vu_bench.py and test_vu_frame.py run it.
 .PHONY: vexgen-vu
 vexgen-vu:
-	vexgen/gen.sh VuD16Dyn8SxZmxT:16384:2:16384:2:vu,dynpred,h8,shex,zmx,tcm
+	vexgen/gen.sh VuI16D8Dyn8SxZmxT:16384:2:8192:2:vu,dynpred,h8,shex,zmx,tcm
+
+# The cache sweep behind that choice (PEREGRINE_VU.md section 4: I$ 8/16 KB x D$ 2/4/8/16 KB on whole racer frames).
+.PHONY: vexgen-vu-sweep
+vexgen-vu-sweep:
+	vexgen/gen.sh VuD16Dyn8SxZmxT:16384:2:16384:2:vu,dynpred,h8,shex,zmx,tcm \
+		VuI16D4Dyn8SxZmxT:16384:2:4096:2:vu,dynpred,h8,shex,zmx,tcm VuI8D8Dyn8SxZmxT:8192:2:8192:2:vu,dynpred,h8,shex,zmx,tcm \
+		VuI8D4Dyn8SxZmxT:8192:2:4096:2:vu,dynpred,h8,shex,zmx,tcm VuI8D2Dyn8SxZmxT:8192:2:2048:2:vu,dynpred,h8,shex,zmx,tcm
 
 # --- plan step 0b-i: the native host (host/README.md) ----------------------
 # Every module goes through wasm2c with its own -n name; the host links

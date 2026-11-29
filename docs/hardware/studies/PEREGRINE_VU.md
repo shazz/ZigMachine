@@ -110,57 +110,130 @@ tightly coupled data port at 0x9E000000 (ZmTcm.scala) for the scratchpad.
 The core alone, its TCM and bus ports unconstrained: **the block is not timed yet**, and +0.087 ns is under the
 project's +0.2 ns margin. Inside the SoC the fallbacks are `relaxpc` or the static predictor.
 
-## 5. The SoC plan (not built yet)
+## 5. Whole frames (milestone 2, 29 Nov): the job, bit-exact on the VU core
 
-- **Bus**: all four HP ports are taken (HP0 ZIGGY, HP1 video, HP2 CHISEL, HP3 BARD + PCM). The VU goes on the free
-  **ACP** port (its own AXI path, no arbiter with anyone), or shares HP2 with CHISEL (then its list writes are ordered
-  before CHISEL's reads on one port). ACP first; measured before the bitstream.
+- **The job** (`apps/zig/scenes/racer/vujob.zig`, extern, ~5 KB): the frame and track addresses, R, decals, the far
+  ring, the view (bytes), the cars' snapshots + ground faces, the smoke's snapshot (the game ticks on while the VU
+  works), the caches, the list / breaks / their capacities, and the **globals block**: every module global the
+  geometry reads (`clip.near` and the clip breaks, `project.shade/headroom`, `hide.mask`, `carlod.*`, the cull and pick
+  break knobs, `haze.active/lut/band_of`, `smoke.hidden`, `carmodel.active`, `carview.posed_vs/fs`), copied byte for
+  byte by one comptime tuple both builds share. `layoutHash()` covers Job, Frame, Track, Face, Entry, Cache, Rec,
+  Stats, View, Snap, carmodel.Set, Smoke and the record: a job of another layout is refused (err 2) and the cart takes
+  the CPU path; it caught a stale cart in practice.
+- **The cart side** (`vupath.zig`, key **F8**: F1-F10 pass through glass and are AZERTY-safe; POLY's is Shift+P): frame
+  N builds job N, draws job N-1's sky and list (POLY over each range between breaks, a shadow / smoke record through the
+  AffineSink's emitter; no POLY: the CPU emitter), then serves job N itself where no VU is. One job slot, a `Drawn`
+  copy of the last answer, one list (carved once: on the public cart 251,840 bytes were free, so the list holds 5,703
+  of MAXP's 6,144 records; a frame past it reports err 3 and the path turns itself off).
+- **Pixels**: `apps/harness/racer_vu.mjs` (in the racer gate): the oval and the city at the 8 poses, VU path = CPU path
+  byte for byte = racer_headless.mjs's pins; a paused race frame with the pack (shadows and smoke as breaks) = the CPU
+  path through POLY and through AFFINE; no POLY: the same; `--break breaks` (shadows / smoke skipped) is caught.
+- **The VU core on real frames** (`fpga/tests/test_vu_frame.py`: `tests/vu/snap.mjs` dumps the cart's memory between a
+  job's post and its serve, the VU program `apps/zig/racer_vu_job.zig` runs the job on the VU netlist in Verilator with
+  that memory at address 0): the answer, the POLY list and the break list = the cart's serve byte for byte on four
+  frames: an oval race on the AI pilot (317 records, 40 breaks), the cockpit (221 / 35, near-plane clips), the grid
+  (220 / 40, the pack bunched), the city flyby at R 8 (766 / 0). ZM_RTL_BREAK=1: the mulsh mutant is caught.
+- **Cycles, warm** (the second run of the job: tilecull's spheres are built once a track), I$ 16 KB / D$ 8 KB, posted
+  stores, read wait 32:
+
+| frame | geometry (vis + collect + far + smoke + cars + sort) | list | total |
+|---|---|---|---|
+| oval race, 8 cars | 0.591 M | 0.059 M | 0.650 M |
+| cockpit | 0.541 M | 0.041 M | 0.582 M |
+| grid | 0.427 M | 0.041 M | 0.468 M |
+| city flyby R 8 | 1.473 M | 0.139 M | 1.612 M |
+| **32X DXBAY race, 8 FORMULA cars** (LOCAL disk, never committed) | **1.084 M** | **0.124 M** | **1.208 M** |
+
+  DXBAY's job is bit-exact too (690 records, 23 breaks; the 32X disk leaves room for a 3,030-record list).
+- **Against ZIGGY** (frame_cost's model of the cart on race frames close to these, not identical: the race's clock
+  differs by the F8 frames): oval 0.96 Mc for 320 kept polygons (mulsh as one op), DXBAY 1.51 Mc for 546, the earlier
+  paused DXBAY POL frame 2.26 Mc for 672 (= the board's C + A, 2.23): **ZIGGY ~2,800-3,400 cycles a kept polygon, the VU
+  ~1,750-2,050: ~1.5-1.9x**. The oval's frame is mostly cars, whose code is heavy (prep, floor keys, wheel posing), so
+  the gain is smallest there; the 32X tracks' scenery is where the VU gains most.
+
+## 6. Caches: the BRAM squeeze (lead, 29 Nov: fit ~11 tiles, the data in the scratchpad)
+
+The bench's collect alone (CITY, 11 poses) barely cares: I$ 8 / D$ 4 KB costs +3.2 %. Whole frames do (the cars' code):
+
+| I$ / D$ (KB) | race | grid | cockpit | city | worst |
+|---|---|---|---|---|---|
+| 16 / 16 | 0.628 M | 0.455 M | 0.557 M | 1.574 M | (base) |
+| **16 / 8** | +3.1 % | +2.1 % | +3.9 % | +1.8 % | **+3.9 %** |
+| 16 / 4 | +7.1 % | +5.5 % | +7.9 % | +5.9 % | +7.9 % |
+| 8 / 8 | +10.5 % | +15.1 % | +12.9 % | +2.2 % | +15.1 % |
+| 8 / 4 | +15.1 % | +17.9 % | +17.5 % | +6.1 % | +17.9 % |
+| 8 / 2 | +21.2 % | +24.4 % | +24.6 % | +15.8 % | +24.6 % |
+
+**Chosen: I$ 16 KB, D$ 8 KB** (`make vexgen-vu`: VuI16D8Dyn8SxZmxT), the cheapest within 5 %. The data does not live in
+the scratchpad: the track, the vertex cache, the records are cart memory hundreds of KB wide; the scratchpad holds the
+stack, whose high-water mark is **4,060 bytes** on every frame above: an 8 KB scratchpad (2 tiles) is enough.
+
+## 7. The SoC plan (decided 29 Nov, not built yet)
+
+- **Bus: HP2, shared with CHISEL** (the lead), behind a posted-store buffer (soc/zm_hp_posted.py, 8 deep: blocking stores
+  cost +80 %, section 2). One port also orders the VU's list writes before CHISEL's reads of it. ACP is a later option
+  once its write visibility to HP0 and HP2 readers is verified.
 - **Map** (the VU's D-bus): [0, 32 MiB) = the cart's memory at the cart's own offsets (a base register adds the cart's
   DDR base), so the racer's pointers inside Frame / Track / the car model are valid unchanged; 0x40000000 = its program
-  image in DDR (behind the I$; ~25 KB of geometry code + compiler_rt pieces: it does not fit the BRAM plan's 8 KB program
-  memory, so the plan's program tiles become I$); 0x9E000000 = the 16 KB scratchpad (stack, the counting sort's 1,025
-  buckets, tilecull's spheres, the haze tables); 0x9F000000 = its registers (doorbell, head, base, status, cycles).
-  The bus is fenced to the cart window and its own image: the program is cart-supplied.
-- **Coherence**: the VU's D$ is write-through; it drops its D$ when a job starts (the cart wrote its inputs) and its
-  stores are posted on its port, so the job's `done` word is written after a fence. ZIGGY drops its D$ when it sees
-  `done` (as BARD jobs do), and the POLY op starts only after that.
-- **BRAM: a shortfall, the lead's call.** Core 12 tiles (I$ + D$) + scratchpad 4 = 16, against the ~6 the plan held
-  for VU1 plus ~5 freed by BARD's D$ going back to 16 KB = 11, and the plan's margin was ~3 tiles. Options: an 8 KB D$
-  (the measured read latency costs ~10 %), an 8 KB I$ (the geometry code is ~25 KB: to measure), or the z-buffer's 32
-  tiles later (the first to drop in phase A's plan).
+  image in DDR (~69 KB, behind the I$); 0x9E000000 = the 8 KB scratchpad (the stack); 0x9F000000 = its registers
+  (doorbell, the job's address, list-free, status, cycles). The bus is fenced to the cart window and its own image.
+- **Coherence**: the VU's D$ is write-through; it drops it when a job starts; its stores are posted, so `done` is written
+  after a fence. ZIGGY drops its D$ when it sees `done` (as BARD jobs do). The VU's list phase waits for ZIGGY's
+  list-free (written after the last fill's sync); the cart's fallback serves at that same point.
+- **BRAM**: see section 8.
 
-## 6. Prediction (DXBAY POL race, from the cycle counts) [e]
+## 8. Next stage: R103's band cores (Matt 29 Nov)
+
+The pipeline after the VU is an army of 8-12 BARD-class band cores, each owning a 320 x 25 band (colour + z, 16 + 16 KB
+RGB565 in its own BRAM), drawing every polygon that touches its band on chip and writing the band to DDR once. The VU
+feeds them: transform / clip / sort, then bin per band.
+
+- **Output stage ready for it**: POLY records stay the first target (they run today). The job can also write a **band
+  mask per record** (`Job.bands`: a u16 per record, bit b = the polygon covers a row of band b by the emitter's own
+  first-row rule; `Job.band_rows`, 25 = 8 bands, up to 16; `scenes/racer/vubands.zig`, the divide is a multiply,
+  checked for every band height). A band core walks the sorted list and keeps its bit: the painter's order is kept for
+  free. A per-band index list is the alternative (each core reads only its records, ~1.3 indices a record written).
+- **Binning cost on the VU** (measured, warm): race +23 k cycles (317 records), cockpit +15 k, grid +16 k, city +54 k
+  (766): **~70 cycles a record, ~3.5 % of the job**.
+- **BRAM** (the global z-buffer's 32 tiles go away): VU1 ~11 tiles (I$ 16 + D$ 8 KB + tags [e, OOC below] + the 8 KB
+  scratchpad) + N band cores x ~8 = 8 cores: ~75 tiles, the whole ~75 free; 12 cores (~107) do not fit beside the VU,
+  ZIGGY's 32 KB D$ and FRESCO. 8 bands of 25 rows is the 7020's shape; 12 needs smaller band memories (RGB565 colour
+  only, z in 8 bits) or no VU scratchpad.
+
+## 9. Prediction (DXBAY POL race at 111.1 MHz) [e]
 
 - ZIGGY with the VU: the OSD frame minus C + A: 2.99 - 2.23 = 0.76 Mc, plus ~0.1 Mc to post the job and fire the list,
-  plus what runs outside the OSD (~0.7 Mc): **~1.5 Mc**.
-- The VU: C + A at ~1.5x ZIGGY's speed: **~1.5-1.7 Mc**, plus the sort and the list (~0.1 Mc).
-- CHISEL: the POLY fill, ~0.5-0.7 Mc, beside both.
-- So the frame is **VU- and ZIGGY-bound about equally, ~1.6-1.8 Mc: ~45-60 fps** against 30.1 (the board's 60 fps
-  threshold is 1.75-2.1 Mc). The next lever after that is the VU's per-polygon path (records, cache lookups), then the MAC.
+  plus what runs outside the OSD (~0.7 Mc): **~1.5-1.6 Mc**.
+- The VU: **1.21 M** measured on a DXBAY race frame of 690 polygons (section 5); scaled to the board frame's ~670-690
+  polygons, ~1.2-1.4 M, beside ZIGGY.
+- CHISEL: the POLY fill, ~0.5-0.7 Mc, beside both (now sharing HP2 with the VU).
+- So the frame becomes **ZIGGY-bound at ~1.5-1.6 Mc: ~60 fps** (the 60 fps band, scaled to 111.1 MHz, is ~1.9-2.3 Mc)
+  against 30.1 today, with one frame of latency. The VU has ~0.3-0.4 Mc of headroom; ZIGGY's tick + HUD is the next limit.
 
-## 7. Risks
+## 10. Risks
 
-- The cars (A, 0.92 of the 2.23 Mc) have not run on the VU yet: that half of the prediction is extrapolated.
-- ACP is unverified: its writes must be visible to HP0 (ZIGGY) and HP2 (CHISEL) readers in order. Sharing HP2 with
-  CHISEL is the safe default.
-- One frame of latency needs a full-size POLY list (MAXP x 40 = ~245 KB, perhaps two): the 32X card's cart RAM is
-  already tight. The list is carved at the path's first use; no room = the CPU path.
+- The cars now run on the VU (section 5), but on public frames only: the 32X DXBAY frame's VU cycles are not measured
+  (the 32X data is local; its snapshot is a local run, never committed).
+- HP2 is shared with CHISEL: the VU's job traffic and CHISEL's fills now compete for one port (not measured).
+- Cart RAM: the public cart had 251,840 bytes free, so the list holds 5,703 records; the 32X card has less, and a
+  frame past the list's capacity turns the path off (err 3). The list must shrink (a band core reads it once) or
+  share the library's stage.
 - The sort moved to the VU against the brief (section 3.1).
 - Without posted stores on its port the VU loses ~80 % on collect (section 2): the posted buffer is not optional.
 
-## 8. Proofs and tests
+## 11. Proofs and tests
 
 - `fpga/tests/test_vu_bench.py`: the VU netlist runs `vubench.zig` (OVAL, 8 fixed poses + 4 cockpit views at the cockpit's near plane, >= 30 polygons clipped) = the native host, word for word;
   ZM_RTL_BREAK=1: the program with mulsh as the Q15 op (`VU_BREAK=mulsh`) is caught.
-- The cart's wasm is byte-identical with the VU code paths in the source (`fx.zig`'s mulsh is comptime-gated on the VU's
+- `fpga/tests/test_vu_frame.py` (section 5), `apps/harness/racer_vu.mjs` (section 5, in the racer gate),
+  `apps/zig/scenes/racer/vujob_test.zig` + `vubands.zig`'s tests (native).
+- Milestone 1: the cart's wasm is byte-identical with the VU code paths in the source (`fx.zig`'s mulsh is comptime-gated on the VU's
   root declaring `vu_zmx`).
 
-## 9. Next
+## 12. Next
 
-1. Whole frames: the job descriptor + knob block + layout hash; the snapshot test (a paused race frame's cart memory
-   loaded at address 0 of the VU testbench, its kept list and keys compared with the cart's), cockpit and city frames.
-2. The cars and smoke in the job; VU cycles of a whole DXBAY frame.
-3. The SoC block (core + scratchpad + registers + ACP) behind `SocParams.vu1`, KESTREL byte-identical; OOC; then one
-   PEREGRINE bitstream when the lead frees Vivado.
-4. The machine model (the job served in the cart: the fallback is the model), the racer's key (an AZERTY-safe letter,
-   chosen with the test-carts agent), the board run.
+1. The SoC block: core + 8 KB scratchpad + registers + posted bridge onto HP2 beside CHISEL, behind `SocParams.vu1`,
+   KESTREL byte-identical; capability bit 9; its OOC timing at 9 ns.
+2. The machine model: today the cart's own serve is the model (every host); the board's glass maps the VU window.
+3. One PEREGRINE bitstream when the lead frees Vivado; the board: F8 on DXBAY, the OSD's fps.
+4. The band mask on by default once the band cores exist; the per-band index list measured against it.

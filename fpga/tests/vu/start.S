@@ -1,4 +1,4 @@
-/* tests/vu/: the VU bench's start (tests/test_vu_bench.py): a stack at the top of the testbench's RAM,
+/* tests/vu/: the VU bench's start (tests/test_vu_bench.py): a stack at the top of the scratchpad,
  * .bss cleared, main(), its result to the testbench's exit register. No trap handler: a trap hangs and
  * the testbench's timeout ends the run. */
     .section .text.start

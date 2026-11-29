@@ -1,14 +1,14 @@
 """PEREGRINE's VU core (R85 phase C, docs/hardware/studies/PEREGRINE_VU.md) runs the racer's geometry bit for bit.
 
 The VU's program is the racer's own Zig source (apps/zig/scenes/racer/vubench.zig through apps/zig/racer_vu.zig),
-built rv32im with ZM-X's mulsh (tests/vu/build.sh); the VU netlist (vexgen `VuD16Dyn8SxZmxT`) runs it in Verilator
-on tests/tb/dcache_tb.cpp with a 32-cycle read wait (a D$ miss ~48 cycles, the board's DDR). On a real track at
+built rv32im with ZM-X's mulsh (tests/vu/build.sh); the VU netlist (vexgen `VuI16D8Dyn8SxZmxT`, the chosen caches: PEREGRINE_VU.md) runs it in Verilator
+on tests/tb/vu_tb.cpp (its map: the program window, the scratchpad on the TCM port) with a 32-cycle read wait (a D$ miss ~48 cycles, the board's DDR) and 2-cycle stores (posted). On a real track at
 its eight fixed poses and four cockpit views (the near plane's clip and its i64 divide): the transform kernel over every vertex, then visibility, collect and sort. Every count and
 CRC the core reports must equal the native host's build of the same source (apps/zig/racer_vu_host.zig).
 ZM_RTL_BREAK=1: the program built with mulsh16 as the Q15 op (VU_BREAK=mulsh) must be caught.
 
 Needs Verilator, riscv64-unknown-elf-gcc, zig and build/vexgen/VexRiscv_VuD16Dyn8SxZmxT.v
-(vexgen/gen.sh VuD16Dyn8SxZmxT:16384:2:16384:2:vu,dynpred,h8,shex,zmx,tcm); skips without them.
+(make vexgen-vu); skips without them.
 """
 
 import os
@@ -23,7 +23,7 @@ FPGA = Path(__file__).resolve().parent.parent
 ROOT = FPGA.parent
 BUILD = FPGA / "build" / "tests" / "vu"
 ZIG = os.environ.get("ZIG", str(Path.home() / ".local/zig/0.16.0/zig"))
-NETLIST = FPGA / "build/vexgen/VexRiscv_VuD16Dyn8SxZmxT.v"
+NETLIST = FPGA / "build/vexgen/VexRiscv_VuI16D8Dyn8SxZmxT.v"
 TRACK = ROOT / "apps/zig/assets/screens/racer/oval.ktrk"
 TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc") if shutil.which(t) is None]
 WORDS, POSES = 13, 12  # vubench.zig: the 8 fixed poses + 4 cockpit views
@@ -37,13 +37,14 @@ def _need() -> None:
 
 def _tb() -> Path:
     obj = BUILD / "obj_vu"
-    exe = obj / "dcache_tb"
-    if exe.exists() and exe.stat().st_mtime > NETLIST.stat().st_mtime:
+    exe = obj / "vu_tb"
+    tb_src = FPGA / "tests/tb/vu_tb.cpp"
+    if exe.exists() and exe.stat().st_mtime > max(NETLIST.stat().st_mtime, tb_src.stat().st_mtime):
         return exe
     obj.mkdir(parents=True, exist_ok=True)
     cmd = ["verilator", "--cc", "--exe", "--build", "-j", "4", "-O2", "-Wno-fatal", "-Wno-lint", "-Wno-style"]
-    cmd += ["--top-module", "ZmVu_VexRiscv", "--prefix", "VVexRiscv", "--Mdir", str(obj), "-o", "dcache_tb"]
-    cmd += [str(NETLIST), str(FPGA / "tests/tb/dcache_tb.cpp")]
+    cmd += ["--top-module", "ZmVu_VexRiscv", "--prefix", "VVexRiscv", "--Mdir", str(obj), "-o", "vu_tb"]
+    cmd += [str(NETLIST), str(FPGA / "tests/tb/vu_tb.cpp")]
     subprocess.run(cmd, check=True, capture_output=True)
     return exe
 
@@ -62,7 +63,7 @@ def _words(text: str) -> list[int]:
 
 def _core(elf: Path) -> list[int]:
     env = {**os.environ, "ZM_TB_CYCLES": "400000000"}
-    r = subprocess.run([str(_tb()), str(elf), "0", "32"], capture_output=True, text=True, timeout=1800, check=False,
+    r = subprocess.run([str(_tb()), str(elf), "2", "32"], capture_output=True, text=True, timeout=1800, check=False,
                        env=env)  # fmt: skip
     assert r.returncode == 0, r.stdout[-400:]
     return _words(r.stdout)

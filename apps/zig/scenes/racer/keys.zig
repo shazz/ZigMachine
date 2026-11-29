@@ -33,6 +33,7 @@ pub fn handle(self: anytype, cp: u32) void {
         },
         'f' => self.p.cpu_fill = !self.p.cpu_fill,
         '?' => @import("polysink.zig").break_short = true, // racer_poly.mjs --break: records lose a vertex
+        0xE008 => @import("vupath.zig").on = !@import("vupath.zig").on, // R85 phase C: F8, the geometry on VU1 a frame late (vupath.zig); F-keys are AZERTY-safe
         'P' => self.p.use_poly = !self.p.use_poly, // R85 phase B: CHISEL POLY fills (when zg.caps.has(.chisel_poly)); was '/', which AZERTY never sent (glass maps US-QWERTY positions)
         'm' => fx.use_zmx = !fx.use_zmx,
         'g' => fx.use_f32 = !fx.use_f32,
