@@ -3,7 +3,7 @@
 // served), driven into a scenario; at the chosen frame the cart's memory is dumped before the serve (pre.bin: what the VU
 // starts from), the cart serves the job itself (racerVuServe: the source the VU runs, as wasm), and the memory is dumped
 // again (post.bin). Prints the job's address. Run from the repo root:
-//   node fpga/tests/vu/snap.mjs <out dir> <race|city|cockpit|grid|race@N> [frames]
+//   node fpga/tests/vu/snap.mjs <out dir> <race|city|cockpit|grid|knobs|race@N> [frames]
 // race@N: the race on the disk's track N (N taps of t; RACER_ZMD=<disk>, e.g. a LOCAL 32X disk: never commit its data).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -18,6 +18,9 @@ const SCRIPTS = { // keys a frame apart, then the frames run before the snapshot
     cockpit: [["e", "L", "w", "s", "v", "v"], 300], // the same from the cockpit: the near plane's clip
     grid: [["e"], 30], // the grid: eight cars bunched in front of the camera
     city: [["t", "5", "8"], 60], // the city's flyby at R 8, a pose of the lap script
+    // the globals block: knobs off their defaults on a hazed track (GLACIER, R 5): scenery hidden, the far cars' three
+    // knobs, decals off, the LIT shading, the shadow headroom; a global missing from vujob.GLOBALS would differ
+    knobs: [["t", "t", "t", "t", "5", "#", "-", "=", ";", "d", "i", "9", "e", "L", "w", "s"], 150], // (400 frames of warp end the race)
 };
 const at_n = /^race@(\d+)$/.exec(scenario);
 if (at_n) SCRIPTS[scenario] = [[...Array(Number(at_n[1])).fill("t"), ...SCRIPTS.race[0]], SCRIPTS.race[1]];
@@ -34,9 +37,10 @@ for (let f = 0; f < Number(framesArg ?? frames); f++) S.frame();
 ex.racerVuHold(1);
 S.frame(); // posts this frame's job and leaves it pending
 const job = ex.racerVuJob();
-if (!job) throw new Error(`snap: no job pending (the VU path did not run: ${log.filter((l) => l.includes("racer,vu")).join(" | ") || log.slice(-2).join(" | ")})`);
+if (!job) throw new Error(`snap: no job pending (the VU path did not run: ${log.filter((l) => l.includes("racer,vu")).concat(log.slice(-3)).join(" | ")})`);
 mkdirSync(out, { recursive: true });
 writeFileSync(`${out}/pre.bin`, new Uint8Array(S.memory.buffer).slice());
 if (ex.racerVuServe() !== 1) throw new Error("snap: the serve found no job");
 writeFileSync(`${out}/post.bin`, new Uint8Array(S.memory.buffer).slice());
+for (const l of log.filter((x) => x.startsWith("racer,haze,"))) console.log(l);
 console.log(`JOB ${job}`);

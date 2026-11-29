@@ -111,7 +111,12 @@ pub fn capture(j: *Job) void {
     }
 }
 
+/// fpga/tests/test_vu_frame.py's mutant (ZM_RTL_BREAK=1: the VU program's root declares `vu_break_globals`): the job's
+/// globals never reach the VU's own copies, which keep their defaults.
+const break_globals = @hasDecl(@import("root"), "vu_break_globals") and @import("root").vu_break_globals;
+
 fn apply(j: *const Job) void {
+    if (comptime break_globals) return;
     var at: usize = 0;
     inline for (GLOBALS) |g| {
         const n = @sizeOf(@TypeOf(g.*));

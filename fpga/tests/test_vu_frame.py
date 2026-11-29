@@ -6,8 +6,10 @@ on and held, and dumps the cart's memory between the job's post and its serve, t
 ZM-X) runs the job on the VU netlist in Verilator (tests/tb/vu_tb.cpp: the cart's memory at address 0, the VU's own
 map) from the first dump; its answer (error, records, breaks, the frame's counts), its POLY list and its break list
 must equal the cart's byte for byte. Scenarios: an oval race on the AI pilot (8 cars, shadows, smoke), the same from
-the cockpit (near-plane clips), the grid (the pack bunched in front), the stress city's flyby at R 8.
-ZM_RTL_BREAK=1: the program built with mulsh16 as the Q15 op must be caught.
+the cockpit (near-plane clips), the grid (the pack bunched in front), the stress city's flyby at R 8, and GLACIER at R 5
+with knobs off their defaults (haze on, scenery hidden, far-car knobs, decals off, LIT shading, shadow headroom).
+ZM_RTL_BREAK=1: the program built with mulsh16 as the Q15 op, and one that ignores the job's globals block (on the
+knobs frame), must be caught.
 
 Needs node, Verilator, riscv64-unknown-elf-gcc, zig, site/carts/demo-racer.wasm built from this tree (./build.sh --fast)
 and build/vexgen/VexRiscv_VuD16Dyn8SxZmxT.v (make vexgen-vu); skips without them.
@@ -30,7 +32,7 @@ NETLIST = FPGA / "build/vexgen/VexRiscv_VuD16Dyn8SxZmxT.v"
 CART = ROOT / "site/carts/demo-racer.wasm"
 TB_SRC = FPGA / "tests/tb/vu_tb.cpp"
 TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc", "node") if shutil.which(t) is None]
-SCENARIOS = ("race", "cockpit", "grid", "city")
+SCENARIOS = ("race", "cockpit", "grid", "city", "knobs")
 ERR_LAYOUT = 2
 
 
@@ -92,7 +94,7 @@ def test_vu_frame_job_equals_the_carts_serve(scenario: str) -> None:
     assert cart[0] == 0 and cart[1] > 0, f"the cart's own serve: error {cart[0]}, {cart[1]} records"
     assert vu[:3] == cart[:3], f"error / records / breaks: VU {vu[:3]}, cart {cart[:3]}"
     assert vu[3:] == cart[3:], "the counts, the POLY list or the break list differ"
-    if scenario != "city":
+    if scenario in ("race", "cockpit", "grid"):
         assert cart[2] > 0, "a race frame has shadow and smoke breaks"
 
 
@@ -101,3 +103,10 @@ def test_break_mulsh_q15_frame_is_caught() -> None:
     _need()
     snap, job = _snap("race")
     assert _vu(_elf("break_mulsh", "mulsh"), snap, job)[3:] != _answer((snap / "post.bin").read_bytes(), job)[3:]
+
+
+@pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="the break tests run with ZM_RTL_BREAK=1")
+def test_break_globals_block_ignored_is_caught() -> None:
+    _need()
+    snap, job = _snap("knobs")
+    assert _vu(_elf("break_globals", "globals"), snap, job)[3:] != _answer((snap / "post.bin").read_bytes(), job)[3:]

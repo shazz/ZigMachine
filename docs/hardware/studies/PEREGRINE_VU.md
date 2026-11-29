@@ -129,24 +129,29 @@ under the project's +0.2 ns margin. Inside the SoC the fallbacks are `relaxpc` o
   of MAXP's 6,144 records; a frame past it reports err 3 and the path turns itself off).
 - **Pixels**: `apps/harness/racer_vu.mjs` (in the racer gate): the oval and the city at the 8 poses, VU path = CPU path
   byte for byte = racer_headless.mjs's pins; a paused race frame with the pack (shadows and smoke as breaks) = the CPU
-  path through POLY and through AFFINE; no POLY: the same; `--break breaks` (shadows / smoke skipped) is caught.
+  path with its records through POLY and, capabilities off (KESTREL's path), through the CPU emitter; the oval's poses
+  without POLY too; `--break breaks` (shadows / smoke skipped) is caught.
 - **The VU core on real frames** (`fpga/tests/test_vu_frame.py`: `tests/vu/snap.mjs` dumps the cart's memory between a
   job's post and its serve, the VU program `apps/zig/racer_vu_job.zig` runs the job on the VU netlist in Verilator with
   that memory at address 0): the answer, the POLY list and the break list = the cart's serve byte for byte on four
   frames: an oval race on the AI pilot (317 records, 40 breaks), the cockpit (221 / 35, near-plane clips), the grid
   (220 / 40, the pack bunched), the city flyby at R 8 (766 / 0). ZM_RTL_BREAK=1: the mulsh mutant is caught.
-- **Cycles, warm** (the second run of the job: tilecull's spheres are built once a track), I$ 16 KB / D$ 8 KB, the stack
-  in the scratchpad, posted stores, read wait 32 (the chosen I$ / D$ 16 KB with the stack in DDR is ~2-4 % faster,
-  section 6):
+- **Cycles, warm** (the second run of the job: tilecull's spheres are built once a track) on the chosen core (I$ / D$
+  16 KB, the stack in cached DDR, section 6), posted stores (held 2 cycles), read wait 32:
 
 | frame | geometry (vis + collect + far + smoke + cars + sort) | list | total |
 |---|---|---|---|
-| oval race, 8 cars | 0.591 M | 0.059 M | 0.650 M |
-| cockpit | 0.541 M | 0.041 M | 0.582 M |
-| grid | 0.427 M | 0.041 M | 0.468 M |
-| city flyby R 8 | 1.473 M | 0.139 M | 1.612 M |
-| **32X DXBAY race, 8 FORMULA cars** (LOCAL disk, never committed) | **1.084 M** | **0.124 M** | **1.208 M** |
+| oval race, 8 cars | 0.561 M | 0.057 M | 0.618 M |
+| cockpit | 0.510 M | 0.040 M | 0.550 M |
+| grid | 0.412 M | 0.039 M | 0.452 M |
+| city flyby R 8 | 1.418 M | 0.135 M | 1.553 M |
+| **32X DXBAY race, 8 FORMULA cars** (LOCAL disk, never committed) | **1.035 M** | **0.123 M** | **1.157 M** |
 
+- **The bus it will share** (HP2 beside CHISEL's fill), DXBAY: read wait 64 instead of 32: +10 % (1.276 M); stores held
+  6: +19 % (1.378 M); both: +25 % (1.446 M); stores held 18 (blocking): +107 % (2.40 M).
+- **The globals block is tested off its defaults**: a GLACIER race at R 5 with the haze on (`racer,haze,on`), scenery
+  hidden, the three far-car knobs, decals off, the LIT shading and the shadow headroom: bit-exact (78 records, 9
+  breaks), and a VU program that ignores the block (`VU_BREAK=globals`) is caught.
   DXBAY's job is bit-exact too (690 records, 23 breaks; the 32X disk leaves room for a 3,030-record list).
 - **Against ZIGGY** (frame_cost's model of the cart on race frames close to these, not identical: the race's clock
   differs by the F8 frames): oval 0.96 Mc for 320 kept polygons (mulsh as one op), DXBAY 1.51 Mc for 546, the earlier
@@ -178,6 +183,19 @@ A smaller D$ saves **no** BRAM: its data is four byte lanes a way, each lane one
 2-way), so 8 RAMB18 for 2 KB as for 16 KB; the 14 RAMB18 are those 8 + the tags + the branch history. Only the I$ moves
 tiles, and an 8 KB I$ costs 10-15 % on the cars' code. **Chosen: I$ 16 KB, D$ 16 KB (VuD16Dyn8SxZmxT, `make
 vexgen-vu`): 12 tiles**, one over the lead's ~11; I$ 8 KB is the fallback (10 tiles, +10-15 %).
+
+**The small memories** (review: the netlist forces `ram_style = "block"` on the tags, the branch history and the register
+file). Moved to LUTRAM, OOC routed at 9 ns, I$ / D$ 16 KB:
+
+| in LUTRAM | tiles | LUT | WNS |
+|---|---|---|---|
+| none (the chosen netlist) | 12 | 2,410 | +0.087 ns |
+| the branch history + the register file | **10** | 2,799 (+389) | -0.045 ns |
+| + the four tag RAMs | **8** | 3,356 (+946) | -0.109 ns |
+
+So the VU can be 10 tiles for ~400 LUT if the SoC run closes it (-0.045 is within run-to-run noise here), 8 for ~950
+LUT and a stage of timing work. The same trade applies to every BARD-class band core. Not applied yet (a vexgen patch:
+each memory's ram_style), chosen at the SoC's timing.
 
 **No scratchpad.** The data cannot live in one: the track, the vertex cache and the records are cart memory hundreds of
 KB wide. Its only use was the stack (high-water mark 4,060 bytes on every frame), and the stack in cached DDR measured
@@ -220,14 +238,23 @@ feeds them: transform / clip / sort, then bin per band.
 ## 9. Prediction (DXBAY POL race at 111.1 MHz) [e]
 
 - ZIGGY with the VU: the OSD frame minus C + A: 2.99 - 2.23 = 0.76 Mc, plus ~0.1 Mc to post the job and fire the list,
-  plus what runs outside the OSD (~0.7 Mc): **~1.5-1.6 Mc**.
-- The VU: **1.21 M** measured on a DXBAY race frame of 690 polygons (section 5); scaled to the board frame's ~670-690
-  polygons, ~1.2-1.4 M, beside ZIGGY.
-- CHISEL: the POLY fill, ~0.5-0.7 Mc, beside both (now sharing HP2 with the VU).
-- So the frame becomes **ZIGGY-bound at ~1.5-1.6 Mc: ~60 fps** (the 60 fps band, scaled to 111.1 MHz, is ~1.9-2.3 Mc)
-  against 30.1 today, with one frame of latency. The VU has ~0.3-0.4 Mc of headroom; ZIGGY's tick + HUD is the next limit.
+  plus what runs outside the OSD (~0.7 Mc): **~1.5-1.6 Mc paused**; a racing frame adds the tick (T ~0.32 Mc, phase A):
+  **~1.8-1.9 Mc racing**.
+- The VU: **1.16 M** on a DXBAY race frame of 690 polygons (section 5), 1.28-1.45 M with HP2 busy, beside ZIGGY.
+- CHISEL: the POLY fill, ~0.5-0.7 Mc, beside both.
+- So a race frame becomes **ZIGGY-bound at ~1.8-1.9 Mc: ~58-60 fps**, at the edge of the 60 fps band (~1.9-2.3 Mc at
+  111.1 MHz), against 30.1 today, with one frame of latency. The VU keeps ~0.4-0.6 Mc of headroom; ZIGGY's tick + HUD is
+  the next limit (the tick could be the next job).
 
 ## 10. Risks
+
+- **Rules for the SoC step** (review, 29 Nov): with a real VU a job is in flight across the next update, so it is
+  drained before anything touches `d.f`, the caches, the stage scratch, the track or car buffers (the course and garage
+  selects draw with `d.f`; a track or car load; F8 off), and `drawn` is cleared at those points (today re-enabling F8
+  shows one stale frame); the VU never sees `tilecull.forget()`, so the job carries a track generation; the bus fence
+  is the cart's linear memory, not the 32 MiB window (BARD's image sits at +14 MiB); the layout hash does not catch
+  code drift between the cart and the VU image: the job also carries a source stamp; how the VU's rv32 image reaches
+  the board (the card, like BARD's snd.bin, or the cart's disk) is the lead's call.
 
 - The cars now run on the VU (section 5), but on public frames only: the 32X DXBAY frame's VU cycles are not measured
   (the 32X data is local; its snapshot is a local run, never committed).

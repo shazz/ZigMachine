@@ -10,6 +10,7 @@ const job = @import("scenes/racer/vujob.zig");
 const build_opts = @import("vu_opts");
 pub const vu_zmx = build_opts.zmx;
 pub const vu_break_mulsh = build_opts.break_mulsh;
+pub const vu_break_globals = build_opts.break_globals;
 
 const DEV: usize = 0xf000_0000;
 var band_buf: [6144]u16 = undefined; // +32 set: the records' band masks go here (the binning's cost, R103)

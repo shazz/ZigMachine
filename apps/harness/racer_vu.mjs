@@ -3,9 +3,10 @@
 // itself, the very source the VU runs. A frame whose view does not move is therefore the CPU path's own picture:
 //   1. the oval and the stress city at the eight fixed poses (R = 5): the VU path = the CPU path byte for byte and
 //      = racer_headless.mjs's pins (racer_poly.mjs's PINS);
-//   2. a paused race frame with the 8 cars, their shadows and smoke (the job's breaks): VU path = CPU path, through
-//      POLY (key P) and through the AFFINE spans; the cars hidden changes the frame (they are in view);
-//   3. capabilities off (no POLY): the VU path's records go through the CPU emitter, the same picture.
+//   2. a paused race frame with the 8 cars, their shadows and smoke (the job's breaks): VU path = CPU path, its records
+//      through POLY (the capability word says so) and, capabilities off (KESTREL's path), through the CPU emitter's
+//      AFFINE spans with the breaks in between; the cars hidden changes the frame (they are in view);
+//   3. capabilities off at the oval's poses: the same picture.
 //   node apps/harness/racer_vu.mjs [--break breaks]
 // --break: the break records (shadows, smoke) are skipped (racerVuBreak): the race frame must differ, and be caught.
 import { createHash } from "node:crypto";
@@ -59,25 +60,18 @@ async function poses(track, caps) {
     if (!vuOn(B)) fail(`${track}: the VU path never carved its list (${B.log.filter((l) => l.includes("racer,vu")).join(" ")})`);
 }
 
-/** A paused race frame on the oval: the grid, 6 s of the race on the AI pilot. */
-async function race() {
-    const B = await boot();
+/** A paused race frame on the oval: the grid, 6 s of the race on the AI pilot. caps 0: no POLY, the CPU emitter. */
+async function race(caps) {
+    const B = await boot(caps);
     for (const k of "leLs") key(B.S, k);
     B.run(400);
     key(B.S, "p");
     B.run(4);
     const cpu = B.view();
-    let worst = 0;
-    for (const poly of [false, true]) {
-        if (poly) key(B.S, "P");
-        key(B.S, F8);
-        B.run(4);
-        worst = Math.max(worst, diff(B.view(), cpu));
-        key(B.S, F8);
-        if (poly) key(B.S, "P");
-    }
-    if (worst) fail(`race: the VU path differs from the CPU path in ${worst} pixels`);
     key(B.S, F8);
+    B.run(4);
+    const d = diff(B.view(), cpu);
+    if (d) fail(`race${caps === 0 ? " (no POLY)" : ""}: the VU path differs from the CPU path in ${d} pixels`);
     key(B.S, "(");
     B.run(4);
     const cars = diff(B.view(), cpu);
@@ -93,6 +87,7 @@ if (BREAK) {
 await poses("oval");
 await poses("city");
 const cars = await race();
+await race(0);
 await poses("oval", 0);
 if (errors.length) { for (const e of errors) console.log("FAIL", e); process.exit(1); }
-console.log(`racer_vu: PASS (16 poses = the CPU path and the pins, a paused race frame with ${cars} pixels of cars through POLY and AFFINE, no POLY falls back)`);
+console.log(`racer_vu: PASS (16 poses = the CPU path and the pins, a paused race frame with ${cars} pixels of cars through POLY and, capabilities off, the CPU emitter)`);
