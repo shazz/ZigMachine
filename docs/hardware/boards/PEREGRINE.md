@@ -358,3 +358,36 @@ now beats comparing it (static.p1 410 K -> 300 K sys), so vadapt.h went OFF, and
 then composited every line of the no-plane frames that follow. Fix: a frame with no plane is planned
 without vadapt (`vd_untimed`, cycles/vdirty.h; tests/test_vdirty.py, break test VD_BREAK=NOPLANE). It needs
 a new system image, not a new bit.
+
+## First-class true colour, part 7a (R85 improvement 7, 29 Nov 2026, branch feat/peregrine-tc7a)
+
+Matt, 29 Nov: "tc will become the first class citizen for 3d demos". 7a is the two cheapest items: FRESCO's blend
+modes with a true-colour key (R1, HW 1.22.0, docs/hardware/HW_API.md "Blend modes", DECISIONS 2026-11-29) and
+ZM-X v3's RGB565 ops (above, "ZM-X v3"). 7b is CHISEL writing RGB565.
+
+**Blend modes**: a plane mixes ALPHA (the 1.21.0 picture), ADD, SUB or MUL (modulate) over the planes below,
+per line, and a keyed true-colour plane leaves one RGB565 value (TC_KEY, before the fade) transparent. The
+machine's mixer (machine/video_blend.zig) is the spec; FRESCO's `zm_video_comp` BLEND computes the same bytes
+(fpga/tests/test_rtl_video_blend.py: the whole corpus + s:blend, plane-major and line-major, on the wire, 16
+mutants). Out of context on the 7020, placed at 8 ns (the comp clock), OVERLAP 3: 2,513 LUT / 2,224 FF /
+5 BRAM / 16 DSP / +0.661 ns without, 2,785 / 2,482 / 5 / 16 / +0.458 with (+272 LUT, 0 DSP: MUL reuses the
+second multiplier). KESTREL: the generated gateware (.v .xdc .tcl csr.json) and the synthesised compositor
+netlist (OOC, 7010, attributes aside) are identical to origin/main's.
+
+**The 7a bit** (`PEREGRINE_ALL_7A_SYS111` = PEREGRINE_ALL_SYS111 + the Zmx23 ZIGGY + `fresco_blend`, 111.1 MHz,
+`fit`, Vivado 2026.1, one seed; prototypes/peregrine_day1/tc7a/, local):
+
+| bit | sys WNS / WHS | comp WNS | pix / pix5x WNS | LUT | FF | slices | BRAM tiles | DSP | .bit md5 |
+|---|---|---|---|---:|---:|---:|---:|---:|---|
+| A PEREGRINE_ALL_SYS111 (set A) | +0.041 / +0.016 | +0.296 | +1.209 / +0.775 | 19,106 | 18,760 | 7,854 | 56 | 79 | 2ed2f3a7 |
+| 7a PEREGRINE_ALL_7A_SYS111 | +0.040 / +0.018 | +0.298 | +1.200 / +0.327 | 19,571 (+465) | 18,934 | 7,935 (59.7 %) | 56 | 85 (+6) | 4536a088 |
+
+Every constraint is met; sys is below the +0.2 ns bar as set A was, and its worst path is set A's audio mix
+(`zm_audio_soc/u_core/u_mix/ym_p_reg` -> `out_l_reg`), not a 7a path. The +6 DSP are ZIGGY's (12 against the
+v2 core's 6: in the SoC's synthesis v3's six scale565 multipliers went to DSPs, in the core's OOC to LUTs).
+
+**Board plan** (the lead installs; no step needs JTAG): the bit, a system image of this branch (table 1.30:
+`make build/hcycles/split/board_snd_fpu/sys.bin ZM_AUDIO=snd ZM_FPU=1 SND_FPU=1` with `BOARD=peregrine` and the
+Zmx23 core named), the carts built `split-cart ZM_AUDIO=snd ZM_FPU=1 ZM_ZMX=1 ZM_ZMX2=1 ZM_ZMX3=1`. Boot prints
+`ZM ZMX3 1`; the capability word has bit 10 (fresco_blend) only on this bit (bcaps.c's probe). PLANES LAB
+(cart 170): keys e t y j cycle plane 0..3's mode, k the true-colour key; compare with the browser's picture.
