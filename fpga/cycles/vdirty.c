@@ -167,6 +167,14 @@ int vd_uncompared(const vd_frame* fr) {
     return 1;
 }
 
+int vd_untimed(const vd_frame* fr) {
+#ifdef VD_BREAK_NOPLANE /* the mutant: a frame with no plane goes back to vadapt's timing */
+    return vd_uncompared(fr);
+#else
+    return !fr->enabled || vd_uncompared(fr);
+#endif
+}
+
 int vd_line(int pic, uint32_t y) {
     for (int p = 0; p < (int)ZM_NB_PLANES; p++) {
         const pcfg* c = &s.cfg[p];

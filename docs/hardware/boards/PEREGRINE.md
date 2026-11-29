@@ -203,3 +203,11 @@ against today's 111.1 numbers. Look at pictures too: a stale tag or a mixer ahea
 as the CLEAR colour or the previous plane's pixels in a column band (the replay rules both out, the
 board has never run it). `vcal.c`'s boot split of row costs assumes a FILL pass paints: on an OVERLAP 3
 bit its `fill` figure reads the lazy fill (diagnostics only; the dirty-line planner times itself).
+
+**Board result (28 Nov, bit d89a1af3):** the `fr.*` `.comp` rows landed within 1 % of the table
+(p1 272,623, p2 414,133, p3 550,881, p4 687,630); replicants_emlyn Z mode 30 -> 60 fps. One regression,
+in the firmware, not the RTL: fr.static.p0 (no plane) 106 K -> 403 K sys. A full composite of one plane
+now beats comparing it (static.p1 410 K -> 300 K sys), so vadapt.h went OFF, and its 120-frame OFF hold
+then composited every line of the no-plane frames that follow. Fix: a frame with no plane is planned
+without vadapt (`vd_untimed`, cycles/vdirty.h; tests/test_vdirty.py, break test VD_BREAK=NOPLANE). It needs
+a new system image, not a new bit.

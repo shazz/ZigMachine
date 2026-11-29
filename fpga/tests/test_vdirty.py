@@ -12,6 +12,7 @@ whose rows are all compared and all new), stay out of the way where most lines a
 lists always count as changed) has its covered lines new and its rows uncompared, so the plan costs
 nothing there; a frame of only such planes (vdirty.h vd_uncompared) is planned without vadapt and
 never timed: mpp_truecolor's borders skip in every mode, tcb_colorshock (overscan) is never probed.
+So is a frame with no plane (vd_untimed): dhs_0pxl0reg is never bypassed.
 
 Break tests (ZM_RTL_BREAK=1): each VD_BREAK mutant forgets one input, and the proof must then
 find a skipped row that a full composite paints differently."""
@@ -165,6 +166,24 @@ def test_comparable_lists_are_still_planned() -> None:
     """tutorial's zg.copper list (PAL words, no PALREF) is compared and its frames planned as before."""
     lines, skipped, moved, bad, bypassed, palref = proof("tutorial", adapt=True)
     assert bad == 0 and palref == 0 and skipped > 0
+
+
+def test_a_frame_with_no_plane_is_planned_without_vadapt() -> None:
+    """dhs_0pxl0reg enables no plane: only its background is compared, so the plan always pays and its
+    frames are never timed or bypassed, and it skips as much as it does without vadapt. (On PEREGRINE's
+    overlapped FRESCO a full composite of one plane beat comparing it, vadapt went OFF, and the OFF hold
+    then composited every line of the bench's no-plane frames: fr.static.p0 106 K -> 403 K sys, R85.)"""
+    plain = proof("dhs_0pxl0reg")
+    adapt = proof("dhs_0pxl0reg", adapt=True)
+    assert adapt[3] == 0 and adapt[4] == 0
+    assert adapt[1] == plain[1] > 0
+
+
+@pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")
+def test_a_forgotten_no_plane_rule_is_caught() -> None:
+    """VD_BREAK_NOPLANE: no-plane frames go back to vadapt, which bypasses its first frames."""
+    lines, skipped, moved, bad, bypassed, palref = proof("dhs_0pxl0reg", "NOPLANE", adapt=True)
+    assert bypassed > 0 and skipped < proof("dhs_0pxl0reg")[1]
 
 
 @pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")

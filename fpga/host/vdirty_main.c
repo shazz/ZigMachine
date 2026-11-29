@@ -101,7 +101,7 @@ static uint32_t frame(long f, u32 planes, uint32_t* composited) {
     uint32_t bytes0 = vd.cmp_bytes;
     *composited = VD_LINES;
     memset(g_skip, 0, sizeof g_skip);
-    int timed = adapt && !vd_uncompared(&fr); /* as vplan.c: planned, not timed */
+    int timed = adapt && !vd_untimed(&fr); /* as vplan.c: planned, not timed */
     if (!timed || va_plans()) {
         handler = vd_plan(&fr);
         *composited = 0;
