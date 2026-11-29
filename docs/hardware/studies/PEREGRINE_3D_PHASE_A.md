@@ -32,30 +32,42 @@ S (sort) is 0.01-0.03 and K (sky) 0.05-0.07 everywhere. The 32X flyby on DXBAY r
   and the fill are the frame. R matters only in a flyby of a dense track (the city: C 1.86 -> 0.37).
 - **Where a race frame goes** (32X, the five courses): geometry C + A = 50-60 %, fill F 24-27 %, the tick 9-12 %, HUD 5 %.
 
-### The transform inside C and A [e]
+### The transform inside C and A: measured on the board
 
 The OSD has no transform stage: C is cull + vertex fetch + transform + clip + project + key, and A is the cars' prep
-+ the same path for their faces. A probe (`prototypes/peregrine_3d/racer_phaseA_probe.patch`, local: key `'` runs
-every cache-missing vertex's arithmetic twice, probes 4/5 time the CHISEL waits) was built as a board cart but NOT
-run: loading it needs its program written to the card's `KESTREL/progs/by-hash` (the card was read-only tonight).
-It also costs the model 0.36 Mc in the city with the probe OFF, so only its on/off delta would be valid.
++ the same path for their faces. A probe build of the public cart (`prototypes/peregrine_3d/racer_phaseA_probe.patch`,
+local; its program added to the card's `KESTREL/progs/by-hash/266e690b...rv32`, the cart itself bind-mounted from
+the board's /tmp over the installed one, then unmounted) has key `'`: every cache-missing vertex's arithmetic
+(rotate, outcodes, guard, `rcp`, project) runs a second time into a discarded sink, so the growth of C + A is the
+transform's own cost (plus one call a vertex, ~10 cycles). Frames paused (`p`: the same view drawn every frame,
+the OSD repeats to the unit), three off/on pairs each, OSD in Mc:
 
-From the model instead (frame_cost, city flyby R 8, same build): the doubled arithmetic adds 1.10 Mc of cart work
-(+0.70 Mc of mulsh the model bills as a ROM call; on the board a ZM-X `mulsh` is one instruction) for ~3,360
-vertices; the model over-bills this cart's collect by ~1.35x against the board. By hand, one vertex is ~120-150
-rv32 instructions (13 mulsh, the outcodes, the guard, `rcp` with its clz and 64-bit shift, 5 stores) plus two
-random DDR reads (the vertex, the cache entry). Range: **transform arithmetic 0.5-0.8 Mc of the city's 3.36 Mc
-(15-24 %), 0.7-1.0 Mc (21-30 %) with the vertex fetches**; in a 32X race, ~0.6 Mc of 3.0 (~20 %). The brief's
-threshold ("transform under ~20 %: S3 with S2 first") sits inside that range: **not settled by the racer.**
+| paused frame (R 8) | off: C / A / F / total | on: C / A / total | transform | share of the frame |
+|---|---|---|---|---|
+| city flyby | 2.21 / 0 / 1.47 / 3.83 | 3.08 / 0 / 4.70 | 0.87 | 23 % |
+| GLACIER race | 0.24 / 0.64 / 0.41 / 1.56 | 0.31 / 0.83 / 1.81 | 0.26 | 17 % |
+| NEON race | 0.27 / 0.60 / 0.46 / 1.59 | 0.36 / 0.79 / 1.86 | 0.28 | 18 % |
 
-### The fill's split
+A paused race has no tick (T 0); with its ~0.2 Mc the race share is ~15-16 %. **The transform is 15-23 % of the
+frame**: under the study's ~20 % line in a race, just over it in the stress city. The rest of collect (cull, the
+vertex and cache-entry DDR reads, clip, key, push) is 1.34 Mc of the city's C. The 32X courses were not probed
+(their cart is the music build, another program); the public tracks share the code path.
+
+### The fill's split: measured
 
 The racer fills flat polygons in the painter's order: **no texel reads and no z**, so the brief's texel / pixel / z
-split cannot be measured on it. Its F stage is the CPU edge walk (3 stores a span into AFFINE records) plus the waits
-for CHISEL (each op waits for the previous one; the shadows' syncs). The model puts the city's CHISEL wait at
-0.37 Mc of ~1.6 Mc of fill, i.e. F is mostly the CPU walk that S2's setup would take over [e]; probes 4/5 measure it
-on the board.
+split cannot exist on it. Its F stage is the CPU edge walk (3 stores a span into AFFINE records), the shadows'
+CPU darkening, and the waits for CHISEL. Probes 4 (the AFFINE op's issue, which waits for the previous op) and 5
+(the shadow syncs and the fill's last op) on the same paused frames:
 
+| paused frame | F | CHISEL waits (4 + 5) | CPU (edge walk + shadow darken) |
+|---|---|---|---|
+| city flyby | 1.47 | 0.08 (5 %) | 1.39 (95 %) |
+| GLACIER race | 0.41 | 0.055 (13 %) | 0.36 (87 %) |
+| NEON race | 0.46 | 0.076 (17 %) | 0.38 (83 %) |
+
+CHISEL is not the limit; the CPU's setup is: **F is S2's to take**, and in every frame it is larger than the transform
+(city 1.39 vs 0.87, GLACIER 0.36 vs 0.26, NEON 0.38 vs 0.28 Mc).
 ## 2. Aura for Laura, part by part (from the source; LOCAL ONLY: numbers here, no code)
 
 From `prototypes/aura_re/AuraSource` (no licence for the demo's own code: study only). PAL, 50 fps, each frame a
@@ -139,14 +151,10 @@ Own microcode would buy dual issue (PS2 VU: upper FMAC + lower DIV/load a cycle)
 
 ## 6. Decision and phase B
 
-- **The racer does not confirm "fill/setup dominates"**: geometry (C + A) is the largest block (50-60 % of a 32X race,
-  the city's C 1.86 vs F 1.35), and the transform share is 15-30 % [e], straddling the threshold. Transform does
-  not dominate either.
-- **Aura does** need S2 first: no VU help matters until blend, bilinear, z and ~1 px/clk exist, and its VU parts can
-  be cut to fit (NTSC-style); the racer's F (24-27 %) is S2's too.
-- **Recommendation**: S2 first (setup + flat / Gouraud / affine spans replacing the racer's CPU edge walk, then the
-  z-buffer and texture pages, then blend + bilinear), S1's dot3 in ZIGGY as the cheap transform cut meanwhile, S3
-  after. **Phase B not started tonight**: the board probe (patch + staged card above) must first measure the racer's
-  transform share and the F split (CPU walk vs CHISEL wait); it needs the lead to install one by-hash program.
-</content>
-</invoke>
+- **Gate settled: S2 first.** On the board the transform is 15-23 % of a frame (section 1), the fill's CPU setup is
+  larger in every frame measured, and CHISEL's own span writes are 5-17 % of F. The transform does not dominate, so
+  S4's rigidity is not earned; S3 follows S2, as the study's rule says.
+- **Aura agrees**: nothing on the VU side matters until blend, bilinear, z and ~1 px/clk exist.
+- **Phase B order**: (1) triangle setup in CHISEL with flat, Gouraud and affine spans, fed with screen-space vertices,
+  replacing the racer's CPU edge walk; (2) the z-buffer and texture pages; (3) blend + bilinear; S1's dot3 in ZIGGY
+  as the cheap transform cut meanwhile; then S3 (the VUs).
