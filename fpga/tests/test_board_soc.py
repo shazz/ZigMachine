@@ -74,6 +74,7 @@ def test_peregrines_blend_moves_only_the_compositors_blend() -> None:
     assert not board_soc.KESTREL_V13_ASTRO.fresco_blend and not board_soc.PEREGRINE_ALL_SYS111.fresco_blend
     assert board_soc.PEREGRINE_BLEND == dataclasses.replace(board_soc.KESTREL_V13_ASTRO, fresco_blend=True)
     assert board_soc.PEREGRINE_ALL_BLEND_SYS111 == dataclasses.replace(board_soc.PEREGRINE_ALL_SYS111, fresco_blend=True)
+    assert board_soc.PEREGRINE_ALL_7A_SYS111 == dataclasses.replace(board_soc.PEREGRINE_ALL_ZMX3_SYS111, fresco_blend=True)
     args = parse_args(["--target", "z7", "--board", "peregrine", "--release", "--fresco-blend"])
     assert args.fresco_blend and not parse_args(["--target", "z7", "--board", "peregrine", "--release"]).fresco_blend
 
@@ -115,6 +116,15 @@ def test_ziggy_core_defaults_name_kestrels_own_netlist() -> None:
 def test_ziggy_core_names_peregrines_d_cache_and_zmx2_cores() -> None:
     assert board_soc.ziggy_core(32, 4, zmx2=True) == "VexRiscv_I16w2D32w4SealFpuZmx2E.v"
     assert board_soc.ziggy_core(64, 4) == "VexRiscv_I16w2D64w4SealFpuZmxE.v"
+    assert board_soc.ziggy_core(32, 4, zmx3=True) == "VexRiscv_I16w2D32w4SealFpuZmx23E.v"
+
+
+def test_zmx3_is_peregrines_all_sys111_with_the_v3_core_only() -> None:
+    a, b = board_soc.PEREGRINE_ALL_SYS111, board_soc.PEREGRINE_ALL_ZMX3_SYS111
+    assert b.cpu_core == "VexRiscv_I16w2D32w4SealFpuZmx23E.v" and a.cpu_core != b.cpu_core
+    assert dataclasses.replace(a, cpu_core=b.cpu_core) == b
+    with pytest.raises(board_soc.BoardSocError):
+        board_soc.ziggy_core(16, 2, zmx3=True)
 
 
 @pytest.mark.parametrize(("kib", "ways"), [(8, 2), (16, 4), (64, 2), (32, 1)])

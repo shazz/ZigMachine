@@ -51,4 +51,13 @@ static inline __attribute__((always_inline)) uint32_t zmx_hw_tex2d(uint32_t u, u
 #define w2c_env_zmPerm8(e, a, b) ZMX_OP(0, 11, a, b)
 #endif
 
+/* ZM-X v3 (PEREGRINE's core, RGB565): only in an image built with ZM_ZMX3 too (split.mk), for the
+ * same reason. */
+#ifdef ZM_ZMX3
+#define w2c_env_zmAdd565s(e, a, b) ZMX_OP(0, 12, a, b)
+#define w2c_env_zmSub565s(e, a, b) ZMX_OP(0, 13, a, b)
+#define w2c_env_zmAvg565(e, a, b) ZMX_OP(0, 14, a, b)
+#define w2c_env_zmScale565(e, a, b) ZMX_OP(0, 15, a, b)
+#endif
+
 #endif

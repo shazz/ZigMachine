@@ -31,13 +31,17 @@ class BoardSocError(ValueError):
 DCACHES: Final = {16: (2,), 32: (2, 4), 64: (4,)}
 
 
-def ziggy_core(dcache_kib: int = 16, dcache_ways: int = 2, zmx2: bool = False) -> str:
-    """ZIGGY's vexgen netlist for a D$ geometry and ZM-X v2 (R85): the 16 KiB I$, the FPU, ZM-X with
+def ziggy_core(dcache_kib: int = 16, dcache_ways: int = 2, zmx2: bool = False, zmx3: bool = False) -> str:
+    """ZIGGY's vexgen netlist for a D$ geometry and ZM-X v2 / v3 (R85): the 16 KiB I$, the FPU, ZM-X with
     the result bypassed from EXECUTE are in every one. The defaults are KESTREL v1.3's own core.
-    A geometry with no netlist is an error, never another core."""
+    v3 (the RGB565 ops) comes with v2 (vexgen `zmx3`), named Zmx23 so boards.mk's Zmx2 gate holds; it is
+    built for the 32 KiB 4-way D$ only. A core with no netlist is an error, never another core."""
     if dcache_ways not in DCACHES.get(dcache_kib, ()):
         raise BoardSocError(f"ZIGGY D$ {dcache_kib} KiB {dcache_ways}-way: no netlist (one of {DCACHES})")
-    return f"VexRiscv_I16w2D{dcache_kib}w{dcache_ways}SealFpuZmx{'2' if zmx2 else ''}E.v"
+    if zmx3 and (dcache_kib, dcache_ways) != (32, 4):
+        raise BoardSocError(f"ZM-X v3: built for the 32 KiB 4-way D$ only, not {dcache_kib} KiB {dcache_ways}-way")
+    zmx = "23" if zmx3 else "2" if zmx2 else ""
+    return f"VexRiscv_I16w2D{dcache_kib}w{dcache_ways}SealFpuZmx{zmx}E.v"
 
 
 @dataclass(frozen=True)
@@ -145,8 +149,15 @@ PEREGRINE_SYS111_POLY: Final = replace(PEREGRINE_SYS111, chisel_poly=True)
 PEREGRINE_ALL_SYS111: Final = replace(PEREGRINE_BARD_FPU_SYS111, fresco_overlap=3, chisel_poly=True)
 PEREGRINE_ALL_F64: Final = replace(PEREGRINE_F64, fresco_overlap=3, chisel_poly=True)
 
+
 # R85 improvement 7a (29 Nov, "true colour first-class"): FRESCO's blend modes (ALPHA / ADD / SUB / MUL a plane)
 # and the true-colour key (R1, HW 1.22.0; docs/hardware/HW_API.md "Blend modes"), on KESTREL's SoC and on the
 # 111.1 MHz combination. Candidates: soc/boards.py's release pointer does not move.
 PEREGRINE_BLEND: Final = replace(KESTREL_V13_ASTRO, fresco_blend=True)
 PEREGRINE_ALL_BLEND_SYS111: Final = replace(PEREGRINE_ALL_SYS111, fresco_blend=True)
+
+# R85 improvement 7a (29 Nov, "first-class true colour"): PEREGRINE_ALL_SYS111 with ZIGGY's ZM-X v3 RGB565 ops
+# (add565s/sub565s/avg565/scale565, vexgen `zmx3`: the same core plus ZmX3Plugin). The FRESCO blend modes join it.
+PEREGRINE_ALL_ZMX3_SYS111: Final = replace(PEREGRINE_ALL_SYS111, cpu_core=ziggy_core(32, 4, zmx3=True))
+# The one 7a bit (29 Nov): both halves of 7a on the 111.1 MHz combination.
+PEREGRINE_ALL_7A_SYS111: Final = replace(PEREGRINE_ALL_ZMX3_SYS111, fresco_blend=True)

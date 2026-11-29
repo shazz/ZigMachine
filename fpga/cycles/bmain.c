@@ -233,6 +233,7 @@ int main(void) {
     diag_maybe(); /* the write-path diagnostic, when the ARM asked for one (bdiag.h) */
     printf("ZM ZMX %d\n", zm_zmx_probe()); /* 0: an older bitstream, ZM-X ops run as trap.c's twin */
     printf("ZM ZMX2 %d\n", zm_zmx2_probe()); /* 0: KESTREL (no v2): a ZM_ZMX2 image runs on trap.c */
+    printf("ZM ZMX3 %d\n", zm_zmx3_probe()); /* 0: no v3 (RGB565 ops): a ZM_ZMX3 image runs on trap.c */
     zm_f64_check(); /* PEREGRINE's ZM_FPU=2 images only: "ZM F64 1", or a named stop on a core without D */
     board_state(ZM_CART_BOOTING);
     wasm_rt_init();
