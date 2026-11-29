@@ -69,6 +69,20 @@ def test_peregrines_fresco_moves_only_the_compositors_overlap() -> None:
     assert args.fresco_overlap == 3 and args.blit
 
 
+def test_peregrines_f64_at_111_mhz_moves_the_cores_the_audio_stage_and_the_directives() -> None:
+    """R85 (29 Nov): f64 at the card's clock is the EPRF ZIGGY, BARD's FPU on KESTREL's D$, CHORUS's PIPE, `perf`."""
+    soc = board_soc.PEREGRINE_ALL_F64_SYS111
+    assert soc.sys_mhz == 1000 / 9 and soc.audio_pipe and soc.vivado_directives == "perf"
+    assert soc.cpu_core == "VexRiscv_I16w2D32w4SealFpuDZmx2EPRF.v" and soc.sound_core == "VexRiscv_SndNdD16Dyn8SxFpu.v"
+    assert soc.fresco_overlap == 3 and soc.chisel_poly
+    assert not board_soc.KESTREL_V13_ASTRO.audio_pipe and board_soc.KESTREL_V13_ASTRO.vivado_directives == "fit"
+    assert board_soc.PEREGRINE_ALL_SYS111_PERF.cpu_core == board_soc.PEREGRINE_ZIGGY.cpu_core
+    args = parse_args(["--target", "z7", "--board", "peregrine", "--release", "--audio-pipe", "--vivado-directives", "perf"])
+    assert args.audio_pipe and args.vivado_directives == "perf"
+    with pytest.raises(SystemExit):
+        parse_args(["--target", "z7", "--vivado-directives", "fastest"])
+
+
 def test_the_netlists_live_in_build_vexgen() -> None:
     soc = board_soc.KESTREL_V13
     assert soc.cpu_netlist == board_soc.FPGA / "build/vexgen/VexRiscv_I16w2D16w2SealFpuZmxE.v"

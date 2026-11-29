@@ -52,6 +52,8 @@ for spec in "$@"; do
             mulpipe) opts+=" --mulPipe" ;;
             backpipe) opts+=" --backPipe" ;;
             mergepipe) opts+=" --mergePipe" ;;
+            singlefast) opts+=" --singleFast" ;;
+            divdirect) opts+=" --divDirect" ;;
             brk=*) opts+=" --brk ${f#brk=}" ;;
             snd) opts+=" --prefix ZmSnd_" ;;
             nodiv) opts+=" --noDiv" ;;

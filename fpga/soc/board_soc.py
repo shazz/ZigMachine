@@ -128,6 +128,18 @@ PEREGRINE_F64: Final = replace(
 )
 PEREGRINE_BARD_FPU_SYS111: Final = replace(PEREGRINE_ZIGGY_SYS111, sound_core="VexRiscv_SndNdD32Dyn8SxFpu.v")
 
+# f64 at the card's 111.1 MHz (R85, 29 Nov, docs/hardware/boards/PEREGRINE_F64.md "111.1 MHz"): ZIGGY EPRF (EPR with the
+# D$ way mux registered, FpuCore's zero-latency cuts, f32 fdiv/fsqrt at the f32 core's 21/32 cycles), BARD with the
+# f32 FPU on KESTREL's 16 KiB D$ (Matt, 29 Nov: the 32 KiB D$ gained nothing on the board and the 3D pipeline wants
+# the BRAM), CHORUS's PIPE, and the `perf` directives (the 7020 is ~40 % LUT: timing synthesis, not fit's area one).
+PEREGRINE_BARD16_FPU_SYS111: Final = replace(PEREGRINE_ZIGGY_SYS111, sound_core="VexRiscv_SndNdD16Dyn8SxFpu.v")
+PEREGRINE_F64_SYS111: Final = replace(
+    PEREGRINE_BARD16_FPU_SYS111,
+    cpu_core="VexRiscv_I16w2D32w4SealFpuDZmx2EPRF.v",
+    audio_pipe=True,
+    vivado_directives="perf",
+)
+
 # PEREGRINE's cheaper FRESCO plane (R85 improvement 4, 28 Nov): KESTREL's SoC with the compositor's
 # OVERLAP = 3 (rtl/video/zm_video_comp.v): the mix sweeps behind the paint, and a CLEAR fill is lazy.
 # The RTL replay measures a grouped plane line at max(paint, mix) instead of the sum, and no fill
@@ -144,3 +156,8 @@ PEREGRINE_SYS111_POLY: Final = replace(PEREGRINE_SYS111, chisel_poly=True)
 # 100 MHz with everything (improvement 5's f64 ZIGGY + BARD, FRESCO overlap, POLY).
 PEREGRINE_ALL_SYS111: Final = replace(PEREGRINE_BARD_FPU_SYS111, fresco_overlap=3, chisel_poly=True)
 PEREGRINE_ALL_F64: Final = replace(PEREGRINE_F64, fresco_overlap=3, chisel_poly=True)
+# Everything at 111.1 MHz, f64 included (builds s2/s3 of PEREGRINE_F64.md "111.1 MHz"), and the same without f64.
+PEREGRINE_ALL_F64_SYS111: Final = replace(PEREGRINE_F64_SYS111, fresco_overlap=3, chisel_poly=True)
+PEREGRINE_ALL_SYS111_PERF: Final = replace(
+    PEREGRINE_BARD16_FPU_SYS111, fresco_overlap=3, chisel_poly=True, audio_pipe=True, vivado_directives="perf"
+)

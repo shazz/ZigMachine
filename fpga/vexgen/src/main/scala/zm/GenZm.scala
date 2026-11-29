@@ -33,6 +33,8 @@ case class ZmArgs(
     mulPipe: Boolean = false, // FpuParameter.mulPipe (the same patch): the multiplier's exponent forms a stage early
     backPipe: Boolean = false, // FpuParameter.backPipe (the same patch): the rounding's overflow/underflow compares
     mergePipe: Boolean = false, // FpuParameter.mergePipe (the same patch): roundPipe's count per merge input
+    singleFast: Boolean = false, // FpuParameter.singleFast (the same patch): f32 fdiv/fsqrt at the f32 core's cycles on the D core
+    divDirect: Boolean = false, // FpuParameter.divDirect (the same patch): no register on the divider's/root's result
     dMux: Boolean = false, // DataCacheConfig.earlyDataMux: the D$'s way mux in MEMORY, registered (the 64-bit load path)
     brk: String = "", // a ZmDBus64 or FpuCore (zmBrk) break-test mutant (tests/test_f64.py, ZM_RTL_BREAK=1), never a release core
     prefix: String = "", // prepended to every module name: a second core in the same SoC (the sound CPU)
@@ -66,6 +68,8 @@ object GenZm {
       opt[Unit]("mulPipe").action((_, c) => c.copy(mulPipe = true))
       opt[Unit]("backPipe").action((_, c) => c.copy(backPipe = true))
       opt[Unit]("mergePipe").action((_, c) => c.copy(mergePipe = true))
+      opt[Unit]("singleFast").action((_, c) => c.copy(singleFast = true))
+      opt[Unit]("divDirect").action((_, c) => c.copy(divDirect = true))
       opt[Unit]("dMux").action((_, c) => c.copy(dMux = true))
       opt[String]("brk").action((v, c) => c.copy(brk = v))
       opt[String]("prefix").action((v, c) => c.copy(prefix = v))
@@ -139,7 +143,7 @@ object GenZm {
 
   def fpuParameter(a: ZmArgs) = FpuParameter(
     withDouble = a.double, mulWidthA = 24, mulWidthB = 17, roundPipe = a.roundPipe,
-    addPipe = a.addPipe, mulPipe = a.mulPipe, backPipe = a.backPipe, mergePipe = a.mergePipe, zmBrk = a.brk
+    addPipe = a.addPipe, mulPipe = a.mulPipe, backPipe = a.backPipe, mergePipe = a.mergePipe, singleFast = a.singleFast, divDirect = a.divDirect, zmBrk = a.brk
   )
 
   def translator(a: ZmArgs): Plugin[VexRiscv] =

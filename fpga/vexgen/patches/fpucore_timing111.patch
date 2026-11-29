@@ -6,6 +6,8 @@
 #   mulPipe: the multiplier's exponent forms for both normalisation outcomes, registered a stage early (no latency).
 #   backPipe: the rounding's overflow/underflow compares for exp and exp + 1, registered a stage early (no latency).
 #   mergePipe: roundPipe's shift count per merge input, selected by the grant (no latency).
+#   singleFast: a single-precision fdiv/fsqrt stops the 53-bit iterative units at the f32 core's step counts.
+#   divDirect: roundPipe's register on the divider's and the square root's results left out (with mergePipe).
 diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
 --- a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
 +++ b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
@@ -51,6 +53,44 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        output.mantissa := man.asUInt
        output.setNormal
        val NV = False
+@@ -1047,7 +1047,7 @@
+     val output = input.haltWhen(haltIt || !isCommited).swapPayload(new MergeInput())
+ 
+     val dividerShift = if(p.withDouble) 0 else 1
+-    val divider = FpuDiv(p.internalMantissaSize + dividerShift)
++    val divider = FpuDiv(p.internalMantissaSize + dividerShift, singleEarly(14)); if (p.singleFast) divider.io.early := input.format === FpuFormat.FLOAT
+     divider.io.input.a := input.rs1.mantissa << dividerShift
+     divider.io.input.b := input.rs2.mantissa << dividerShift
+     val dividerResult = divider.io.output.result >> dividerShift
+@@ -1061,8 +1061,8 @@
+     val needShift = !dividerResult.msb
+     val mantissa = needShift ? dividerResult(0, p.internalMantissaSize + 1 bits) |  dividerResult(1, p.internalMantissaSize + 1 bits)
+     val scrap = dividerScrap || !needShift && dividerResult(0)
+-    val exponentOffset = 1 << (p.internalExponentSize + 1)
+-    val exponent = input.rs1.exponent + U(exponentOffset | exponentOne) - input.rs2.exponent - U(needShift)
++    val exponentOffset = 1 << (p.internalExponentSize + 1); val pre = p.divDirect generate List(divPre(input.payload, 0), divPre(input.payload, 1))
++    val exponent = if (p.divDirect) (needShift ? pre(1)._1 | pre(0)._1) else input.rs1.exponent + U(exponentOffset | exponentOne) - input.rs2.exponent - U(needShift)
+ 
+     output.value.setNormal
+     output.value.sign := input.rs1.sign ^ input.rs2.sign
+@@ -1075,7 +1075,7 @@
+ 
+     val underflowThreshold = muxDouble[UInt](input.format)(exponentOne + exponentOffset - 1023 - 53) (exponentOne + exponentOffset - 127 - 24)
+     val underflowExp = muxDouble[UInt](input.format)(exponentOne + exponentOffset - 1023 - 54) (exponentOne + exponentOffset - 127 - 25)
+-    val forceUnderflow = exponent <  underflowThreshold
++    val forceUnderflow = if (p.divDirect) (needShift ? pre(1)._2 | pre(0)._2) else exponent <  underflowThreshold
+     val forceOverflow = input.rs1.isInfinity || input.rs2.isZero
+     val infinitynan = input.rs1.isZero && input.rs2.isZero || input.rs1.isInfinity && input.rs2.isInfinity
+     val forceNan = input.rs1.isNan || input.rs2.isNan || infinitynan
+@@ -1112,7 +1112,7 @@
+     val output = input.haltWhen(haltIt || !isCommited).swapPayload(new MergeInput())
+ 
+     val needShift = !input.rs1.exponent.lsb
+-    val sqrt = FpuSqrt(p.internalMantissaSize)
++    val sqrt = FpuSqrt(p.internalMantissaSize, singleEarly(25)); if (p.singleFast) sqrt.io.early := input.format === FpuFormat.FLOAT
+     sqrt.io.input.a := (needShift ? (U"1" @@ input.rs1.mantissa @@ U"0") | (U"01" @@ input.rs1.mantissa))
+ 
+     val cmdSent = RegInit(False) setWhen(sqrt.io.input.fire) clearWhen(!haltIt)
 @@ -1368,7 +1368,7 @@
  
      class PreShifterOutput extends AddInput{
@@ -80,7 +120,14 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        val shiftOverflow = (shiftBy >= p.internalMantissaSize+1+addExtraBits)
        val passThrough = shiftOverflow || (input.rs1.isZero) || (input.rs2.isZero)
  
-@@ -1529,13 +1529,13 @@
+@@ -1524,18 +1524,18 @@
+   val merge = new Area {
+     val inputs = ArrayBuffer[Stream[MergeInput]]()
+     inputs += load.s1.output.stage()
+-    if(p.withSqrt) (inputs += (if (p.roundPipe) sqrt.output.stage() else sqrt.output))
+-    if(p.withDiv) (inputs += (if (p.roundPipe) div.output.stage() else div.output))
++    if(p.withSqrt) (inputs += (if (p.roundPipe && !p.divDirect) sqrt.output.stage() else sqrt.output))
++    if(p.withDiv) (inputs += (if (p.roundPipe && !p.divDirect) div.output.stage() else div.output))
      if(p.withAdd) (inputs += add.result.output)
      if(p.withMul) (inputs += mul.result.output)
      if(p.withShortPipMisc) (inputs += shortPip.output.pipelined(m2s = true))
@@ -127,7 +174,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        nx := True
        uf := True
        val doMin = input.roundMode.mux(
-@@ -1737,6 +1737,40 @@
+@@ -1737,6 +1737,58 @@
      }
      discardCount
    }
@@ -163,10 +210,95 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
 +    val grants = if (p.zmBrk == "merge_grant") inputs.map(_.valid) else inputs.map(_.ready)
 +    grants.zip(inputs).map{ case (g, i) => roundDiscard(i.payload).andMask(g) }.reduce(_ | _)
 +  }
-+  // zmBrk: tests/test_f64.py's ZM_RTL_BREAK mutants (vexgen brk=add_exp12 | mul_exp1 | back_carry | merge_grant):
-+  // the wrong difference, exp for exp + 1, the carry ignored, every valid input's count ORed. "" in every real core.
++  // singleFast (withDouble): a single-precision divide or square root stops its iterative unit where the
++  // f32-only core's unit ends (14 radix-4 steps, 25 square-root steps, of 28 and 54). A FLOAT operand's
++  // mantissa is zero below its 23 bits, so up to there the wide unit's state is the narrow unit's, step for
++  // step; the quotient/root is shifted to the wide result's place and the partial remainder, exact at that
++  // step, is the sticky bit the rounding needs. f32 fdiv/fsqrt get the f32 core's cycles back.
++  // divDirect (with mergePipe): roundPipe's register on the divider's and the square root's results is left
++  // out again (their cycle back): it was there for the shift count's subtract behind the merge's mux, which
++  // mergePipe computes per input. The divider's exponent and its underflow compare, for both outcomes of the
++  // one-bit normalisation, are registered while the unit iterates (divPre: the operands hold from the command
++  // to the result, 14 clocks or more, and the registers follow them by one), and the result selects.
++  def divPre(in : DivInput, ns : Int) : (UInt, Bool) = {
++    val offset = 1 << (p.internalExponentSize + 1)
++    val e = in.rs1.exponent + U(offset | exponentOne) - in.rs2.exponent - U(if (p.zmBrk == "div_pre") 1 - ns else ns)
++    (RegNext(e), RegNext(e < muxDouble[UInt](in.format)(exponentOne + offset - 1023 - 53) (exponentOne + offset - 127 - 24)))
++  }
++  def singleEarly(steps : Int) : Int = if (!p.singleFast) 0 else if (p.zmBrk == "single_early") steps - 2 else steps
++  // zmBrk: tests/test_f64.py's ZM_RTL_BREAK mutants (vexgen brk=add_exp12 | mul_exp1 | back_carry | merge_grant |
++  // single_early | div_pre): the wrong difference, exp for exp + 1, the carry ignored, every valid input's count
++  // ORed, the single-precision units stopped two steps short, the divider's two exponent forms swapped. "" in
++  // every real core.
  }
  
+ 
+diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuDiv.scala b/src/main/scala/vexriscv/ip/fpu/FpuDiv.scala
+--- a/src/main/scala/vexriscv/ip/fpu/FpuDiv.scala
++++ b/src/main/scala/vexriscv/ip/fpu/FpuDiv.scala
+@@ -18,17 +18,17 @@
+   val remain = UInt(mantissaWidth+1 bits)
+ }
+ 
+-case class FpuDiv(val mantissaWidth : Int) extends Component {
++case class FpuDiv(val mantissaWidth : Int, earlyAt : Int = 0) extends Component {
+   assert(mantissaWidth % 2 == 0)
+   val io = new Bundle{
+     val input = slave Stream(FpuDivCmd(mantissaWidth))
+-    val output = master Stream(FpuDivRsp(mantissaWidth))
++    val output = master Stream(FpuDivRsp(mantissaWidth)); val early = (earlyAt != 0) generate in(Bool())
+   }
+ 
+   val iterations = (mantissaWidth+2+2)/2
+   val counter = Reg(UInt(log2Up(iterations) bits))
+-  val busy = RegInit(False) clearWhen(io.output.fire)
+-  val done = RegInit(False) setWhen(busy && counter === iterations-1) clearWhen(io.output.fire)
++  val busy = RegInit(False) clearWhen(io.output.fire); val isEarly = (earlyAt != 0) generate RegNextWhen(io.early, !busy)
++  val done = RegInit(False) setWhen(busy && (if (earlyAt != 0) counter === iterations-1 || isEarly && counter === earlyAt-1 else counter === iterations-1)) clearWhen(io.output.fire)
+ 
+   val shifter = Reg(UInt(mantissaWidth + 3 bits))
+   val result = Reg(UInt(mantissaWidth+1+2 bits))
+@@ -41,7 +41,7 @@
+   val sub3 = shifter -^ div3
+ 
+   io.output.valid := done
+-  io.output.result := (result << 0).resized
++  if (earlyAt != 0) io.output.result := (isEarly ? (result |<< 2*(iterations-earlyAt)) | result).resized else io.output.result := (result << 0).resized
+   io.output.remain := (shifter >> 2).resized
+   io.input.ready := !busy
+ 
+diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuSqrt.scala b/src/main/scala/vexriscv/ip/fpu/FpuSqrt.scala
+--- a/src/main/scala/vexriscv/ip/fpu/FpuSqrt.scala
++++ b/src/main/scala/vexriscv/ip/fpu/FpuSqrt.scala
+@@ -16,16 +16,16 @@
+   val remain = UInt(mantissaWidth+5 bits)
+ }
+ 
+-case class FpuSqrt(val mantissaWidth : Int) extends Component {
++case class FpuSqrt(val mantissaWidth : Int, earlyAt : Int = 0) extends Component {
+   val io = new Bundle{
+     val input = slave Stream(FpuSqrtCmd(mantissaWidth))
+-    val output = master Stream(FpuSqrtRsp(mantissaWidth))
++    val output = master Stream(FpuSqrtRsp(mantissaWidth)); val early = (earlyAt != 0) generate in(Bool())
+   }
+ 
+   val iterations = mantissaWidth+2
+   val counter = Reg(UInt(log2Up(iterations ) bits))
+-  val busy = RegInit(False) clearWhen(io.output.fire)
+-  val done = RegInit(False) setWhen(busy && counter === iterations-1) clearWhen(io.output.fire)
++  val busy = RegInit(False) clearWhen(io.output.fire); val isEarly = (earlyAt != 0) generate RegNextWhen(io.early, !busy)
++  val done = RegInit(False) setWhen(busy && (if (earlyAt != 0) counter === iterations-1 || isEarly && counter === earlyAt-1 else counter === iterations-1)) clearWhen(io.output.fire)
+ 
+   val a = Reg(UInt(mantissaWidth+5 bits))
+   val x = Reg(UInt(mantissaWidth bits))
+@@ -34,7 +34,7 @@
+ 
+ 
+   io.output.valid := done
+-  io.output.result := (q << 0).resized
++  if (earlyAt != 0) io.output.result := (isEarly ? (q |<< (iterations-earlyAt)) | q).resized else io.output.result := (q << 0).resized
+   io.output.remain := a
+   io.input.ready := !busy
  
 diff -ru a/src/main/scala/vexriscv/ip/fpu/Interface.scala b/src/main/scala/vexriscv/ip/fpu/Interface.scala
 --- a/src/main/scala/vexriscv/ip/fpu/Interface.scala
@@ -176,7 +308,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/Interface.scala b/src/main/scala/vexri
                           withDiv : Boolean = true,
                           withSqrt : Boolean = true,
 -                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false){
-+                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false, addPipe : Boolean = false, mulPipe : Boolean = false, backPipe : Boolean = false, mergePipe : Boolean = false, zmBrk : String = ""){
++                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false, addPipe : Boolean = false, mulPipe : Boolean = false, backPipe : Boolean = false, mergePipe : Boolean = false, singleFast : Boolean = false, divDirect : Boolean = false, zmBrk : String = ""){
  
    val internalMantissaSize = if(withDouble) 52 else 23
    val storeLoadType = HardType(Bits(if(withDouble) 64 bits else 32 bits))
