@@ -146,34 +146,39 @@ max(paint, mix); bit 1 makes the CLEAR fill lazy (a generation tag per line-buff
 real fill every 255th line). Pixels are unchanged: `tests/test_rtl_video_overlap.py` replays the whole
 corpus on an OVERLAP 3 build against the machine and the browser's picture, with seven break tests.
 
-**Predicted saving** (RTL replay, `tools/video_phase.py <cart> 300 --timing 24 --fuse --line-major
---nopfb --overlap 0|3`; the saving is the overlapped compute phases, so the board's longer fetch
-latency does not change it; sys = comp x 111.1/125):
+**Predicted saving: compositor busy time.** RTL replay, `tools/video_phase.py <cart> <frame> --timing 24
+--fuse --line-major --nopfb --overlap 0|3`, sys = comp x 111.1/125 (x 100/125). The overlap is of compute
+phases, so the board's longer fetch latency leaves it as is. Calibration: replicants at OVERLAP 0 costs
+(fetch + paint + mix) / 3 = 193 K comp a normal plane a frame; the board's `fr.*` measured 199.8 K and 202.5 K.
 
-| | comp clocks a frame | sys Mc a frame at 111.1 (100) |
+| enabled planes (all one group, fused clear) | normal (320 col, 200 lines): sys Mc at 111.1 (100) | overscan / fullscreen (280 lines) |
 |---|---:|---:|
-| each enabled normal plane (320 columns, 200 lines) | -65,000 | -0.058 (-0.052) |
-| each enabled overscan / fullscreen plane (280 lines) | -113,700 | -0.101 (-0.091) |
-| the frame, any fused clear (no global HBL, no BEAM) | -112,000 | -0.100 (-0.090) |
+| each plane | -0.058 (-0.052) | -0.101 (-0.091) |
+| 1 / 2 / 3 / 4 planes, with the fill (-0.100) | -0.16 / -0.22 / -0.27 / -0.33 | -0.20 / -0.30 / -0.40 / -0.50 |
 
-| `fr.*` bench (normal planes; board 111.1, comp clocks) | today | predicted |
+| `fr.*` bench, board 111.1, comp clocks | today | predicted |
 |---|---:|---:|
-| fr.dirty.p1.comp (1 plane + fill) | 453,453 | ~276,000 |
-| fr.dirty.p2.comp | 655,976 | ~414,000 |
-| fr.static.p3.comp (all lines composited) | 858,331 | ~551,000 |
-| fr.static.p4.comp | 1,058,142 | ~686,000 |
+| fr.dirty.p1.comp / p2.comp | 453,453 / 655,976 | ~276,000 / ~414,000 |
+| fr.static.p3.comp / p4.comp (every line composited) | 858,331 / 1,058,142 | ~551,000 / ~686,000 |
 
-| cart (frame 300, one group) | comp clocks, OVERLAP 0 -> 3 | saving, sys Mc at 111.1 |
-|---|---|---:|
-| union_main (3 overscan) | 981,037 -> 534,399 | 0.40 |
-| tcb_colorshock (3) | 754,436 -> 419,518 | 0.30 |
-| union_l16 (3) | 730,435 -> 395,517 | 0.30 |
-| replicants (3 normal) | 810,791 -> 504,313 | 0.27 |
-| replicants_emlyn (1 overscan) | 479,340 -> 256,142 | 0.20 |
-| leonard (1) | 422,165 -> 245,687 | 0.16 |
+| cart, frame (recorded from this branch's carts) | planes | comp clocks a frame, 0 -> 3 | sys Mc at 111.1 |
+|---|---|---|---:|
+| union_intro 1300 (union's main screen) | 2 overscan | 730,153 -> 395,235 | -0.30 |
+| replicants 300 | 3 normal | 810,791 -> 504,313 | -0.27 |
+| union_l16 300 | 1 | 479,653 -> 256,455 | -0.20 |
+| replicants_emlyn 300 | 1 | 478,892 -> 274,598 | -0.18 |
+| leonard 300 | 1 | 422,165 -> 245,687 | -0.16 |
+| tcb_colorshock 300 | 1, ~105 copper palette words a line | 483,640 -> 360,993 | -0.11 |
+| union_main 300 (an old recording: the cart is gone) | 3 overscan | 981,037 -> 534,399 | -0.40 |
 
-A plane-major stack (a plane with an impure handler, e.g. mpp_truecolor's) keeps its row loads and stores
-and saves the mix per plane and the fill on its first layer only.
+tcb_colorshock gains least: the CLEAR fill used to hide its copper list's palette writes (3 clocks a word,
+before the paint). **The tables are compositor time, a ceiling for the frame:** the CPU's next HBL handler
+and bookkeeping ran after `painted`, under the mix, and a kept pass now ends ~20 clocks after `painted`.
+Measured with the firmware in the loop (`tools/video_sim_run.py <cart> --frames 4 --every 2 --soc
+build/soc_video[_ovl3]`, sys 160 / comp 200 MHz, frame 1): tutorial (no handler) comp -174 K clocks, the
+sequencer's frame -140 K sys, all of it; badflicker (a flicker handler every line) comp -209 K, frame
+-120 K sys, 72 % of it. Both RTLs hash as scene_hash and the native host. A plane-major stack (a plane with an impure handler,
+e.g. mpp_truecolor's) keeps its row loads and stores and saves the mix per plane, the fill once.
 
 **Vivado** (one seed, 2026.1, `fit`, `--board peregrine --release --sys-mhz 111.111111111`):
 
