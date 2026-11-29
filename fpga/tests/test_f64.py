@@ -6,6 +6,7 @@ tests/f64/f64_ref.c, what RISC-V requires computed on the host. VexRiscv's two k
 not fused; sign injection keeps a NaN's sign) are counted, not failed (f64.c says why that is safe). The
 three-way hash: the wasm-reachable vectors as plain C, soft-float (libgcc) and on the FPU, equal to the host's.
 tests/f64/bus.c: the 64-bit D$'s bus is the 32-bit D$'s, beat for beat (refills, IO words, stores).
+tests/f64/mix.c: ops in flight together (FpuCore's merge with two results a clock) against one at a time.
 ZM_RTL_BREAK=1: a core without D, a reference broken one rule at a time, and a mutant bridge must be caught.
 
 Needs Verilator, riscv64-unknown-elf-gcc, a host cc and build/vexgen/VexRiscv_*FpuD*.v
@@ -28,7 +29,7 @@ TB = FPGA / "tests/tb/dcache_tb.cpp"
 D_CORES = sorted(p.stem.removeprefix("VexRiscv_") for p in VEXGEN.glob("VexRiscv_*FpuD*.v"))
 PLAIN = "I16w2D32w4SealFpuZmx2E"  # improvement 3's core: the f32 FPU, no D
 MUTANTS = ["wide_one_beat", "halves_swapped", "io_both_words"]  # ZmDBus64's break_ names
-FPU_MUTANTS = ["add_exp12", "mul_exp1", "back_carry"]  # FpuParameter.zmBrk (vexgen/patches/fpucore_timing111.patch)
+FPU_MUTANTS = ["add_exp12", "mul_exp1", "back_carry", "merge_grant"]  # FpuParameter.zmBrk (vexgen/patches/fpucore_timing111.patch)
 # sign injections of a NaN rs1 whose b would change its sign (f64_gen.c's 3 NaN edges): FpuCore keeps it
 SGNJ_NAN_SIGN_KEPT = 96
 TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc", "cc") if shutil.which(t) is None]
@@ -121,6 +122,14 @@ def test_interrupts_with_fp_commands_in_flight_change_nothing(core: str) -> None
     assert chain == soft[-2] and irqs > 10000, (chain, soft[-2], irqs)
 
 
+@pytest.mark.parametrize("core", D_CORES or ["(no FpuD netlist)"])
+def test_ops_in_flight_together_give_what_they_give_one_at_a_time(core: str) -> None:
+    """tests/f64/mix.c: a divide or a square root with adds and multiplies (single and double) behind it, at
+    every alignment of their results in FpuCore's merge; the vectors above never have two results a clock."""
+    code, rep, out = _run(_tb(core), _elf("mix_d", "mix.c", BUILD, D_ARCH))
+    assert code == 0 and rep == [480, 0], f"{rep}\n{out[-500:]}"
+
+
 _BREAK = pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")
 
 
@@ -157,7 +166,8 @@ def test_a_broken_fpu_timing_stage_is_caught(mut: str) -> None:
     """addpipe, mulpipe and backpipe each registered a value a stage early: the wrong value there must fail vectors."""
     name = f"F64Brk_{mut}"
     if not (VEXGEN / f"VexRiscv_{name}.v").exists():
-        spec = f"{name}:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe,addpipe,mulpipe,backpipe,brk={mut}"
+        spec = f"{name}:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe,addpipe,mulpipe,backpipe,mergepipe,brk={mut}"
         subprocess.run([str(FPGA / "vexgen/gen.sh"), spec], check=True, capture_output=True)
     code, rep, _ = _run(_tb(name), _elf("f64_d", "f64.c", _table(), D_ARCH))
-    assert code == 1 and rep[-6] > 0, f"FPU mutant {mut} went unnoticed: {rep[-6:]}"
+    mix, mixed, _ = _run(_tb(name), _elf("mix_d", "mix.c", BUILD, D_ARCH))  # merge_grant: only with two results a clock
+    assert (code == 1 and rep[-6] > 0) or (mix != 0 and mixed[1] > 0), f"FPU mutant {mut} went unnoticed: {rep[-6:]}, {mixed}"

@@ -5,6 +5,7 @@
 #   addPipe: the adder's alignment shift count from two registered differences (no latency).
 #   mulPipe: the multiplier's exponent forms for both normalisation outcomes, registered a stage early (no latency).
 #   backPipe: the rounding's overflow/underflow compares for exp and exp + 1, registered a stage early (no latency).
+#   mergePipe: roundPipe's shift count per merge input, selected by the grant (no latency).
 diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
 --- a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
 +++ b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
@@ -79,7 +80,14 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        val shiftOverflow = (shiftBy >= p.internalMantissaSize+1+addExtraBits)
        val passThrough = shiftOverflow || (input.rs1.isZero) || (input.rs2.isZero)
  
-@@ -1535,7 +1535,7 @@
+@@ -1529,13 +1529,13 @@
+     if(p.withAdd) (inputs += add.result.output)
+     if(p.withMul) (inputs += mul.result.output)
+     if(p.withShortPipMisc) (inputs += shortPip.output.pipelined(m2s = true))
+-    val arbitrated = StreamArbiterFactory.lowerFirst.noLock.on(inputs).toFlow; val discardPre = p.roundPipe generate RegNext(roundDiscard(arbitrated.payload))
++    val arbitrated = StreamArbiterFactory.lowerFirst.noLock.on(inputs).toFlow; val discardPre = p.roundPipe generate RegNext(if (p.mergePipe) mergeDiscard(inputs) else roundDiscard(arbitrated.payload))
+   }
+ 
    class RoundFront extends MergeInput{
      val mantissaIncrement = Bool()
      val roundAdjusted = Bits(2 bits)
@@ -119,7 +127,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
        nx := True
        uf := True
        val doMin = input.roundMode.mux(
-@@ -1737,6 +1737,32 @@
+@@ -1737,6 +1737,40 @@
      }
      discardCount
    }
@@ -147,8 +155,16 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
 +  }
 +  def bk(plain : => Bool, pre : Bits, rounded : FpuFloat, in : FpuFloat) : Bool =
 +    if (p.backPipe) ((rounded.exponent(0) ^ in.exponent(0)) ? pre(if (p.zmBrk == "back_carry") 0 else 1) | pre(0)) else plain
-+  // zmBrk: tests/test_f64.py's ZM_RTL_BREAK mutants of these three (vexgen brk=add_exp12 | mul_exp1 | back_carry):
-+  // the wrong difference, exp for exp + 1, the carry ignored. "" in every real core.
++  // mergePipe (with roundPipe): the shift count computed for each of the merge's inputs and THEN selected by the
++  // arbiter's grant (an input's ready: the output is a Flow, always ready), instead of from the arbitrated value:
++  // the grant comes late, through every input's valid, and no longer runs through the mux in front of the exponent
++  // subtract. The granted input's value is the arbitrated value, so the count is the same; no latency.
++  def mergeDiscard(inputs : Seq[Stream[MergeInput]]) : UInt = {
++    val grants = if (p.zmBrk == "merge_grant") inputs.map(_.valid) else inputs.map(_.ready)
++    grants.zip(inputs).map{ case (g, i) => roundDiscard(i.payload).andMask(g) }.reduce(_ | _)
++  }
++  // zmBrk: tests/test_f64.py's ZM_RTL_BREAK mutants (vexgen brk=add_exp12 | mul_exp1 | back_carry | merge_grant):
++  // the wrong difference, exp for exp + 1, the carry ignored, every valid input's count ORed. "" in every real core.
  }
  
  
@@ -160,7 +176,7 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/Interface.scala b/src/main/scala/vexri
                           withDiv : Boolean = true,
                           withSqrt : Boolean = true,
 -                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false){
-+                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false, addPipe : Boolean = false, mulPipe : Boolean = false, backPipe : Boolean = false, zmBrk : String = ""){
++                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false, addPipe : Boolean = false, mulPipe : Boolean = false, backPipe : Boolean = false, mergePipe : Boolean = false, zmBrk : String = ""){
  
    val internalMantissaSize = if(withDouble) 52 else 23
    val storeLoadType = HardType(Bits(if(withDouble) 64 bits else 32 bits))
