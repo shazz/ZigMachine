@@ -33,11 +33,13 @@ pub inline fn lineAt(row: usize, hs: usize) usize {
 /// One line: `n` pixels from `src` (byte offset `at` in the region), each expanded, faded
 /// (HW 1.16.0, video_tc_fade.zig: the plane's registers as the line found them) and written
 /// doubled into the raster row `out64` (one u64 a logical pixel) from logical column 0.
-pub fn line(out64: []u64, src: [*]const u8, at: usize, n: usize, f: fade.Fade) void {
+/// `key` (HW 1.22.0): a pixel equal to it, before the fade, is written transparent (0).
+pub fn line(out64: []u64, src: [*]const u8, at: usize, n: usize, f: fade.Fade, key: ?u16) void {
     const plain = f.identity();
     for (out64[0..n], 0..) |*o, lx| {
-        const e = expand(std.mem.readInt(u16, src[at + 2 * lx ..][0..2], .little));
-        const c = if (plain) e else fade.apply(e, f);
+        const px = std.mem.readInt(u16, src[at + 2 * lx ..][0..2], .little);
+        const e = expand(px);
+        const c = if (key != null and px == key.?) 0 else if (plain) e else fade.apply(e, f);
         o.* = @as(u64, c) | (@as(u64, c) << 32);
     }
 }
