@@ -1,11 +1,19 @@
 # ZigMachine patch on the pinned VexRiscv (fpga/third_party/VexRiscv), applied by vexgen/gen.sh to its copy
 # in build/vexgen_src/: FpuParameter.roundPipe (default false: every existing core is the same netlist, byte
 # for byte; the edits sit on existing lines so no Spinal line-number name moves). R85 improvement 5,
-# PEREGRINE's RV32D core: roundFront's subnormal shift count a register early (FpuCore.roundDiscard).
+# PEREGRINE's RV32D core: roundFront's subnormal shift count a register early (FpuCore.roundDiscard), and
+# the divider's and square root's results registered into the merge (+1 cycle on those two only).
 diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
 --- a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
 +++ b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
-@@ -1529,7 +1529,7 @@
+@@ -1524,12 +1524,12 @@
+   val merge = new Area {
+     val inputs = ArrayBuffer[Stream[MergeInput]]()
+     inputs += load.s1.output.stage()
+-    if(p.withSqrt) (inputs += sqrt.output)
+-    if(p.withDiv) (inputs += div.output)
++    if(p.withSqrt) (inputs += (if (p.roundPipe) sqrt.output.stage() else sqrt.output))
++    if(p.withDiv) (inputs += (if (p.roundPipe) div.output.stage() else div.output))
      if(p.withAdd) (inputs += add.result.output)
      if(p.withMul) (inputs += mul.result.output)
      if(p.withShortPipMisc) (inputs += shortPip.output.pipelined(m2s = true))
@@ -23,11 +31,13 @@ diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexrisc
      val discardCountTrunk = discardCount.resize(log2Up(p.internalMantissaSize) bits)
      val exactMask = (List(True) ++ (0 until p.internalMantissaSize + 1).map(_ < discardCountTrunk)).asBits.asUInt
      val roundAdjusted = (True ## (manAggregate >> 1)) (discardCountTrunk) ## ((manAggregate & exactMask) =/= 0)
-@@ -1719,6 +1719,22 @@
+@@ -1719,6 +1719,24 @@
        assert(!(port.data.value.exponent === port.data.value.exponent.maxValue && !port.data.value.special), "Special violation")
      }
    }
 +
++  // roundPipe also registers the divider's and the square root's results into the merge (+1 cycle on those
++  // two iterative ops only), which the shift count's subtract would otherwise lengthen (build B: +0.048 at 10 ns).
 +  // ZigMachine (fpga/vexgen/patches/fpucore_round_pipe.patch) roundPipe: roundFront's subnormal shift count,
 +  // computed from the merged value before roundFront's input register (merge.discardPre), so the f64 exponent
 +  // subtract + compare no longer heads roundFront's path; the same latency. Appended here, and the two uses
