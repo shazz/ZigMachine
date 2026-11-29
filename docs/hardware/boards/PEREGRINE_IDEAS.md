@@ -20,6 +20,7 @@ the KESTREL evidence behind them.
 | 5 | The two VUs (VU0-like sync + VU1-like async) with CHISEL triangle setup | 2 | study: docs/hardware/studies/PEREGRINE_3D_UNIT.md |
 | 6 | CHISEL shadow-darken op (Kestrel Racing) | 2 | queued |
 | 7 | 125 MHz (R97) | 1 | parked |
+| 8 | First-class true colour (Matt 29 Nov): 7a FRESCO blend modes + TC key, ZM-X v3 RGB565 ops; 7b CHISEL writing RGB565 | 2, 3 | 7a built (feat/peregrine-tc7a, one bit at 111.1 MHz), board test pending; 7b next |
 
 ## The studies (23-24 Nov), where they live
 
@@ -65,7 +66,8 @@ The sb_spike measured why: the PSP lights and blends textured triangles for free
 ## 3. Compositing (FRESCO)
 
 - **8 planes instead of 4**, and the per-plane cost down.
-- **Alpha on true-colour planes** (KESTREL's are opaque; only 8-bit planes blend).
+- **Alpha on true-colour planes** (KESTREL's are opaque; only 8-bit planes blend). 7a (29 Nov): a colour key and
+  ADD / SUB / MUL blend modes on every plane (HW 1.22.0).
 - **Hardware sprites** (Amiga / Neo Geo style), so many moving objects stop costing a plane or a
   redraw each.
 - **720p output** if the HDMI path allows, with clean scaling of the 320x200 / 640x200 / 640x480

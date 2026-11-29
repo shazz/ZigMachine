@@ -112,6 +112,13 @@ vexgen-peregrine:
 		I16w2D16w2SealFpuZmx2E:16384:2:16384:2:seal,fpu,zmxearly,zmx2 I16w2D32w4SealFpuZmx2E:16384:2:32768:4:seal,fpu,zmxearly,zmx2 \
 		I16w2D64w4SealFpuZmx2E:16384:2:65536:4:seal,fpu,zmxearly,zmx2
 
+# PEREGRINE's first-class true colour (R85 improvement 7a): ZM-X v3's RGB565 ops on top of v2
+# (`zmx3` implies `zmx2`; the name keeps "Zmx2" so boards.mk's v2 gate still holds).
+# tests/test_zmx3.py and test_zmx3_bench.py run every Zmx23 netlist.
+.PHONY: vexgen-peregrine-zmx3
+vexgen-peregrine-zmx3:
+	vexgen/gen.sh I16w2D32w4SealFpuZmx23E:16384:2:32768:4:seal,fpu,zmxearly,zmx3
+
 # PEREGRINE R85 improvement 5: ZIGGY with RV32D (vexgen `double`: FpuPlugin withDouble, the D$ 64 bits wide
 # behind vexgen/src/main/scala/zm/ZmDBus64.scala's 32-bit Wishbone; `fpupipe` and `roundpipe`: the timing)
 # on improvement 3's D$ + ZM-X v2, and
@@ -220,7 +227,7 @@ host: $(HOST)/$(CART)/host
 
 # The dirty-line proof (host/vdirty_main.c, cycles/vdirty.h): make host-vdirty CART=x, then
 # build/host/x/host_vdirty x 600 compares the skipping picture with a full composite every frame.
-# VD_BREAK=ROWS (PAL, BG, HANDLER, PICTURE, OVERDRAWN, COPPER, HOT, PALREF, NOPLANE, RECORDS, LBASE, FADE, PALWORDS, PALCOLOURS): build/host/x/host_vdirty_ROWS, the
+# VD_BREAK=ROWS (PAL, BG, HANDLER, PICTURE, OVERDRAWN, COPPER, HOT, PALREF, NOPLANE, RECORDS, LBASE, FADE, BLEND, PALWORDS, PALCOLOURS): build/host/x/host_vdirty_ROWS, the
 # planner with that input forgotten (tests/test_vdirty.py's break tests).
 VD_DEPS := build/vdump/zm_memmap.h host/vdirty_main.c host/vdirty_copper.h host/vdirty_spans.h cycles/vdirty.c cycles/vdirty.h cycles/vdlist.h cycles/vdrow.h cycles/vadapt.c cycles/vadapt.h
 VD_BIN  := host_vdirty$(if $(VD_BREAK),_$(VD_BREAK))

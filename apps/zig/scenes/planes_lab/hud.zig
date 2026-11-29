@@ -31,7 +31,8 @@ pub fn compose(t: *Text, c: cfg.Config, s: Stats, sel: menu.Field, live_list: bo
     line(&t[1], "{c}0 {s} {c}1 {s} {c}2 {s} {c}3 {s}", .{ m[0], k[0], m[1], k[1], m[2], k[2], m[3], k[3] });
     const rast: []const u8 = if (c.raster == .off) "OFF" else if (c.rasterPlane() == null) "N/A (NO 8-BIT)" else if (c.raster == .hbl) "CPU HBL" else if (live_list) "COPPER LIST" else "COPPER (HBL!)";
     if (c.redraw == .band) line(&t[2], "REDRAW BAND {d}  RASTER {s}", .{ c.band(), rast }) else line(&t[2], "REDRAW {s}  RASTER {s}", .{ @tagName(c.redraw), rast });
-    line(&t[3], "LOAD {d} IT {d}US  HUD {s}", .{ c.load(), s.load_us, if (c.hud) "ON" else "OFF" });
+    const b = c.blend;
+    if (c.blends()) line(&t[3], "LOAD {d} {d}US BLEND {c}{c}{c}{c}{s}", .{ c.load(), s.load_us, b[0].sign(), b[1].sign(), b[2].sign(), b[3].sign(), if (c.key) " KEY" else "" }) else line(&t[3], "LOAD {d} IT {d}US  HUD {s}", .{ c.load(), s.load_us, if (c.hud) "ON" else "OFF" });
     if (s.period_us == 0) {
         line(&t[4], "NO CLOCK (hostMicros 0): READ F11", .{});
     } else {

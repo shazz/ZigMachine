@@ -153,6 +153,12 @@ for (const [name, fn] of hostile) {
         ["zmKey8 colour 0", () => rom.zmKey8(0xff000100, 0x11223344) >>> 0, 0xff220144],
         ["zmPerm8 reverse", () => rom.zmPerm8(0x11223344, 0x00010203) >>> 0, 0x44332211],
         ["zmPerm8 >= 4 is 0", () => rom.zmPerm8(0x11223344, 0x0404ff7f) >>> 0, 0],
+        // ZM-X v3 (PEREGRINE's RGB565 ops; the twins everywhere else): per channel, two pixels a word
+        ["zmAdd565s saturates", () => rom.zmAdd565s(0x8000_0010 >>> 0, 0x7800_0010) >>> 0, 0xf800001f],
+        ["zmSub565s floors", () => rom.zmSub565s(0x08000001, 0x00000002) >>> 0, 0x08000000],
+        ["zmAvg565 floor", () => rom.zmAvg565(0x08210821, 0) >>> 0, 0],
+        ["zmScale565 255 keeps", () => rom.zmScale565(0x1234abcd, 0xffffff) >>> 0, 0x1234abcd],
+        ["zmScale565 127 halves", () => rom.zmScale565(0xffffffff >>> 0, 127) >>> 0, 0x7bef7bef],
     ];
     for (const [name, fn, want] of zmxCases) {
         let note = "ok  ";

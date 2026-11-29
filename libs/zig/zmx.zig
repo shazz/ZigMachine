@@ -36,12 +36,14 @@
 //                                          reverse, 0x80808000 = zero-extend lane 0)
 // On a core without v2 (KESTREL) a ZM_ZMX2 image traps and runs the C twin; without ZM_ZMX2 the
 // imports call these bodies in the ROM. Same integers everywhere.
+// ZM-X v3 (PEREGRINE; RGB565, two pixels a word): add565s / sub565s / avg565 / scale565, funct7
+// 12..15, specified in zmx3.zig and re-exported here.
 //
 // Lanes: byte i of a word is bits [8i+7:8i] (little-endian: byte i is pixel x+i of
 // a row read with lw). No carry or borrow ever crosses a lane.
 // Wasm imports (step 2, all i32): zmMulsh16, zmMulsh15, zmTex2d(u, v, dims) with
 // dims = the tex2d funct7, zmFunnel1/2/3(lo, hi), zmAdd8s, zmSub8s, zmAvg8, zmAdd8;
-// v2: zmMin8u, zmMax8u, zmKey8, zmPerm8.
+// v2: zmMin8u, zmMax8u, zmKey8, zmPerm8; v3: zmAdd565s, zmSub565s, zmAvg565, zmScale565.
 //
 // Not an instruction: rcp(), a 512-byte table + one Newton step in two mulsh,
 // the perspective divide's replacement (36-cycle div -> ~10 instructions).
@@ -163,6 +165,12 @@ pub inline fn perm8(a: u32, sel: u32) u32 {
 
 /// perm8's selector for a byte reverse (a big-endian word, a 4-pixel mirror).
 pub const PERM_REV: u32 = 0x00010203;
+
+const v3 = @import("zmx3.zig");
+pub const add565s = v3.add565s;
+pub const sub565s = v3.sub565s;
+pub const avg565 = v3.avg565;
+pub const scale565 = v3.scale565;
 
 // ---- rcp: the reciprocal without a divide ---------------------------------
 

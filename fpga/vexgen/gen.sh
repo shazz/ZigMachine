@@ -21,6 +21,7 @@
 # `zmx` adds the ZM-X v1 custom ops (docs/hardware/studies/KESTREL_NEXT_ISA.md, ZmXPlugin + ZmMulPlugin's mulsh),
 # `zmxearly` the same with ZmXPlugin's result bypassed from EXECUTE (the timing comparison);
 # `zmx2` adds ZM-X v2's packed byte ops (min8u, max8u, key8, perm8: PEREGRINE only, written from MEMORY);
+# `zmx3` adds ZM-X v3's RGB565 ops (add565s, sub565s, avg565, scale565) and v2 with them (PEREGRINE only);
 # `tcm` adds a tightly coupled data port at 0x9E000000 (ZmTcm.scala, docs/hardware/studies/BARD_BRAM_STUDY.md);
 # `eb` resolves branches in EXECUTE (one cycle less a mispredict), `shex` gives the shifter's result
 # in EXECUTE (docs/hardware/studies/BARD_CPI_STUDY.md).
@@ -55,6 +56,7 @@ for spec in "$@"; do
             zmx) opts+=" --zmx" ;;
             zmxearly) opts+=" --zmxEarly" ;;
             zmx2) opts+=" --zmx2" ;;
+            zmx3) opts+=" --zmx3" ;;
             tcm) opts+=" --dTcm" ;;
             eb) opts+=" --earlyBranch" ;;
             shex) opts+=" --shiftEarly" ;;

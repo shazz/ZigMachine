@@ -20,3 +20,9 @@ pub extern fn zmMin8u(a: u32, b: u32) u32;
 pub extern fn zmMax8u(a: u32, b: u32) u32;
 pub extern fn zmKey8(a: u32, b: u32) u32;
 pub extern fn zmPerm8(a: u32, sel: u32) u32;
+// ZM-X v3 (RGB565, two pixels a u32): one instruction each only in a PEREGRINE cart image built with
+// ZM_ZMX3 (split.mk); a call into the ROM's twin on KESTREL and in the browser. scale565's s = rs2[7:0].
+pub extern fn zmAdd565s(a: u32, b: u32) u32;
+pub extern fn zmSub565s(a: u32, b: u32) u32;
+pub extern fn zmAvg565(a: u32, b: u32) u32;
+pub extern fn zmScale565(a: u32, s: u32) u32;
