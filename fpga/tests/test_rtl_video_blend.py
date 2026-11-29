@@ -112,6 +112,15 @@ def test_kestrels_rtl_does_not_blend() -> None:
     assert r.returncode != 0 and r.stdout.count("-> MATCH") < len(frames), r.stdout
 
 
+def test_the_boot_probe_word_reads_back_only_on_a_blend_build(tb: Path) -> None:
+    """cycles/bcaps.c writes REG_BLEND and reads FRESCO's word 0: a BLEND build answers it (RESOLUTION, NB_PLANES,
+    BLEND as the machine left them), KESTREL's answers 0, so its firmware clears fresco_blend."""
+    d, frames = _source("s:blend")
+    _ok(video_rtl.replay(tb, d, frames, extra=("--readback0", "1")), frames)
+    k = video_rtl.build_tb()
+    _ok(video_rtl.replay(k, *_source("s:alpha"), extra=("--readback0", "0")), _source("s:alpha")[1])
+
+
 def test_blended_frames_on_the_wire_are_the_machines_picture() -> None:
     d, frames = _source("s:blend")
     r = video_rtl.wire(_build(overlap=board_soc.PEREGRINE_FRESCO.fresco_overlap, out=True), rv.WIRE, d, frames)
@@ -131,5 +140,5 @@ def test_a_broken_blend_rule_is_caught(mutant: dict) -> None:
     (work / "rtl" / file).write_text(text.replace(old, new))
     exe = _build(mutant.get("overlap", 0), work / "rtl", work)
     d, frames = _source(key)
-    r = video_rtl.replay(exe, d, frames, fuse=bool(mutant.get("fuse")))
+    r = video_rtl.replay(exe, d, frames, fuse=bool(mutant.get("fuse")), extra=tuple(mutant.get("extra", ())))
     assert r.returncode != 0, f"{name} went unnoticed on {key}:\n{r.stdout}"

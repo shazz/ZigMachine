@@ -53,7 +53,7 @@ int run_frame(Rig& rig, vd::Replay<Rig>& r, const char* dir, const char* frame) 
 int main(int argc, char** argv) {
     int lat = -1, first_arg = 1;
     bool fuse = false, lm = false, nopfb = false;
-    int lm_break = 0;
+    int lm_break = 0, word0 = -1;
     for (;;) {
         const char* a = argc > first_arg ? argv[first_arg] : "";
         if (argc > first_arg + 1 && !std::strcmp(a, "--timing")) lat = std::atoi(argv[first_arg + 1]), first_arg += 2;
@@ -62,6 +62,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--fuse")) fuse = true, first_arg++;
         else if (!std::strcmp(a, "--line-major")) lm = true, first_arg++;
         else if (!std::strcmp(a, "--nopfb")) nopfb = true, first_arg++;
+        else if (argc > first_arg + 1 && !std::strcmp(a, "--readback0")) word0 = std::atoi(argv[first_arg + 1]), first_arg += 2;
         else break;
     }
     if (argc < first_arg + 2) {
@@ -77,7 +78,7 @@ int main(int argc, char** argv) {
     static vd::Replay<Rig> r(rig);
     r.check_passes = lat < 0;
     r.fuse = fuse;
-    r.line_major = lm, r.nopfb = nopfb, r.lm_break = lm_break;
+    r.line_major = lm, r.nopfb = nopfb, r.lm_break = lm_break, r.word0 = word0;
     int failed = 0;
     for (int i = first_arg + 1; i < argc; i++) {
         int verdict = run_frame(rig, r, argv[first_arg], argv[i]);

@@ -112,5 +112,16 @@
     "catch": "s:blend",
     "overlap": 3,
     "fuse": true
+  },
+  {
+    "id": "probe_word0_silent",
+    "file": "zm_video_regs.v",
+    "old": "C_RES:    rd = BLEND != 0 ? regs[W_RES * 32 +: 32] : 32'd0;",
+    "new": "C_RES:    rd = 32'd0;",
+    "catch": "s:blend",
+    "extra": [
+      "--readback0",
+      "1"
+    ]
   }
 ]

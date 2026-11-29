@@ -49,6 +49,7 @@ template <typename RigT> struct Replay {
     bool fused = false; // ... and this frame was
     bool line_major = false, nopfb = false;  // every enabled plane as one group; no PFB store
     int lm_break = 0;  // a wrong bit on the held passes (1 fill, 2 first), 3 nopfb on a compared frame
+    int word0 = -1;    // --readback0: 1 = word 0 reads back as the machine's (BLEND, the boot probe), 0 = reads 0
     uint32_t dbase = Mem::kFb0;  // the picture this frame builds (zm_video_comp alone)
     uint32_t pal[PAL_WORDS] = {}, beam[BEAM_WORDS] = {};  // what the RTL RAMs hold
     long bad_pixels = 0, bad_regs = 0, bad_picture = 0;
@@ -101,6 +102,10 @@ template <typename RigT> struct Replay {
             if (got == want[size_t(w)] || ++bad_regs > 10) continue;
             std::printf("FAIL frame end: register word %d = %08x, machine %08x\n", w, got, want[size_t(w)]);
         }
+        // HW 1.22.0: a BLEND compositor answers word 0 (RESOLUTION, BLEND) for cycles/bcaps.c's probe; others 0.
+        uint32_t got0 = word0 < 0 ? 0 : rig.reg_read(0), want0 = word0 > 0 ? want[0] : 0;
+        if (word0 >= 0 && got0 != want0 && ++bad_regs <= 10)
+            std::printf("FAIL frame end: word 0 reads back %08x, expected %08x\n", got0, want0);
     }
     void compare(int k, int y) {
         if (!check_passes) return;
