@@ -65,6 +65,11 @@ GfA Punch's) runs only with the bit; otherwise its name line says "6 NEEDS PEREG
 fld -> op -> fsd chain equal to the soft build's; the same with a timer interrupt every 97 cycles; the bus
 shape against the f32 core. ZM_RTL_BREAK=1: a core without D, three broken reference rules, three bridge
 mutants (vexgen `brk=`). `tests/test_bcaps.py`. Also on the D cores: test_zmx2, test_blit_dcache.
+The board SoC sim (`tools/hp_sim_split.py tutorial --f64 --frames 6 --every 6`, build/soc_hp_snd_f64: the RV32D
+ZIGGY + BARD's FPU, ZM_FPU=2 + SND_FPU=1 split images, 34 min under sim-b): boots with `ZM F64 1`, runs to the end,
+no underrun, the hashes equal scene_hash.mjs's and the native host's. `make board-split ZM_FPU=2 SND_FPU=1
+ZM_AUDIO=snd` builds the card's system image (build/hcycles/split/board_snd_fpud/sys.bin) and the shelf's carts.
+`./build.sh --only raytrace`: all 10 harness jobs pass.
 
 ## Out of context (xc7z020, the core alone, placed and routed)
 
@@ -117,8 +122,8 @@ is the measurement (board plan step 4).
 ## Board plan (for Matt: the lead uploads, the OSD is read)
 
 1. Bitstream: `zigmachine_r85f64_C_f64epr2_bardfpu_100.bit` (100 MHz, +0.090 ns: below the bar, every constraint met)
-   with a system image built `make board-split ZM_FPU=2 SND_FPU=1 BOARD=kestrel ZM_AUDIO=snd` from this branch (the
-   CSR map is the same SoC's; BOARD=peregrine elaboration needs the 7020's openXC7 chipdb). The boot log must say
+   with a system image built `make board-split ZM_FPU=2 SND_FPU=1 ZM_AUDIO=snd` from this branch (BOARD left at
+   kestrel: the CSR map is the same SoC's, and BOARD=peregrine's elaboration needs the 7020's openXC7 chipdb). The boot log must say
    `ZM F64 1` (and `ZM ZMX2 1`). Cart images: ZM_FPU=2 for f64 in hardware; KESTREL's ZM_FPU=1 images run as they are.
 2. ZIGGY bench (`make native-cart NAME=bench ZM_FPU=2`, info `fpu=2`): f64.add / mul / div ~9 / 10 / 36 cycles
    (today 142.8 / 272.5 / 557.5), f32.div ~36 (today 21). Read in cycles (R97).
