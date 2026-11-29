@@ -8,6 +8,7 @@
 //   3-8 draw distance R (tiles; 8 by default, the bench laps b and x pin 5)   f the fill path: CHISEL AFFINE spans (the default) / CPU word stores   m mulsh / plain twin
 //   g the vertex transform in f32   d decals on / off   t the next track (the oval, then the disk's *.KTR files and C:\RACER\'s: racer/library.zig)   p pause   o the benchmark OSD
 //   u the cart-only rate   c the lap CRC on / off   l back to the lap   A-H a fixed pose   i the VR shading (M5_VR.md)
+//   P (Shift+P) the fill through CHISEL POLY where the machine has it (OSD AFF -> POL; R85, polysink.zig)
 //   y the cars' shadow: REAL (one ramp level darker, the default) / the arcade's checkerboard (HUD "/DITHER"; M5.md step 3)
 // M5 step 4 (racer/front.zig): boots on the TITLE; fire / Enter the select, Backspace back; a key above drops to the bench view
 // M5 finish: right on the title / select = the OPTIONS (laps, shadow, shading, R, music: racer/options.zig); Enter, Backspace, fire once a press

@@ -30,7 +30,7 @@ const CAR_END = 16 + 19 * 8;
 
 pub var on: bool = true; // the option / key q
 pub var break_absent: bool = false; // racer_haze.mjs --break absent (key N): the LUTs built, never applied
-pub var break_near: bool = false; // ... --break near (key P): every band one nearer (near faces hazed)
+pub var break_near: bool = false; // ... --break near (key "): every band one nearer (near faces hazed)
 
 pub var active: bool = false; // on, and the track on show has a haze that fits
 pub var pool_lo: u32 = 256;

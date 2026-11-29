@@ -23,7 +23,7 @@ pub const Painter = struct {
     os: *zg.ZigOS,
     cpu: sinks.CpuSink = .{},
     aff: sinks.AffineSink,
-    use_poly: bool = false, // key /: CHISEL POLY when the unit is there (polysink.zig), else AFFINE
+    use_poly: bool = false, // key P (Shift+P): CHISEL POLY when the unit is there (polysink.zig), else AFFINE
     ran_poly: bool = false, // the last fill went through POLY (the OSD's POL, the CSV's "poly")
     ps: polysink.PolySink = .{},
     cpu_fill: bool = false, // CHISEL AFFINE by default since the board optimisation (~1.3 ms a 32X race frame); key f the CPU's

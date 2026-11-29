@@ -6,7 +6,7 @@
 //   2. POLY really ran: the frame's last CHISEL op is POLY (8) with the key on, AFFINE (6) with it off;
 //   3. a race frame with the 8 cars, their shadows and the smoke (records fired before each shadow's sync):
 //      POLY = the CPU fill byte for byte;
-//   4. capabilities off (hwSetCaps(0)): key / falls back to AFFINE (op 6) and the view is unchanged.
+//   4. capabilities off (hwSetCaps(0)): key P falls back to AFFINE (op 6) and the view is unchanged.
 //   node apps/harness/racer_poly.mjs [--break poly]
 // --break: the cart writes each record with its last vertex dropped (polysink.break_short, key ?): the views
 // must differ from the CPU fill and the pins, and that must be caught.
@@ -52,27 +52,27 @@ function pose(B, k) {
 
 async function poses(track) {
     const B = await boot();
-    if (track === "city") { // key / first, then the track: the records' RAM carved before the switch must still serve
-        key(B.S, "/");
+    if (track === "city") { // key P first, then the track: the records' RAM carved before the switch must still serve
+        key(B.S, "P");
         key(B.S, "t");
-        key(B.S, "/");
+        key(B.S, "P");
     }
     if (BREAK) key(B.S, "?");
     for (let k = 0; k < 8; k++) {
         key(B.S, "f"); // CPU
         const cpu = pose(B, k);
         key(B.S, "f");
-        key(B.S, "/"); // POLY
+        key(B.S, "P"); // POLY
         const p = pose(B, k);
         if (B.lastOp() !== 8) fail(`${track} pose ${k}: the frame's last CHISEL op is ${B.lastOp()}, not POLY (8)`);
         if (k === 0 && B.fill() !== "poly") fail(`${track}: the CSV does not report the POLY path`);
-        key(B.S, "/");
+        key(B.S, "P");
         const d = diff(p, cpu);
         if (d) fail(`${track} pose ${"ABCDEFGH"[k]}: POLY differs from the CPU fill in ${d} pixels`);
         if (hash(p) !== PINS[track][k]) fail(`${track} pose ${"ABCDEFGH"[k]}: POLY view ${hash(p)} != pin ${PINS[track][k]}`);
     }
     const a = pose(B, 3);
-    if (B.lastOp() !== 6 && B.lastOp() !== 0) fail(`${track}: key / off, the last op is ${B.lastOp()}, not AFFINE`);
+    if (B.lastOp() !== 6 && B.lastOp() !== 0) fail(`${track}: key P off, the last op is ${B.lastOp()}, not AFFINE`);
     if (hash(a) !== PINS[track][3]) fail(`${track}: AFFINE after POLY ${hash(a)} != pin ${PINS[track][3]}`);
     return a;
 }
@@ -88,7 +88,7 @@ async function race() {
     B.run(4);
     const cpu = B.view();
     key(B.S, "f");
-    key(B.S, "/");
+    key(B.S, "P");
     B.run(4);
     const p = B.view();
     if (B.lastOp() !== 8) fail(`race: the frame's last CHISEL op is ${B.lastOp()}, not POLY (8)`);
@@ -104,9 +104,9 @@ async function race() {
 
 async function capsOff() {
     const B = await boot(0);
-    key(B.S, "/");
+    key(B.S, "P");
     const off = pose(B, 3);
-    if (B.lastOp() === 8) fail("capabilities off: key / still drew with POLY");
+    if (B.lastOp() === 8) fail("capabilities off: key P still drew with POLY");
     if (B.fill() !== "affine") fail("capabilities off: the CSV does not report the AFFINE fallback");
     if (hash(off) !== PINS.oval[3]) fail(`capabilities off: the view ${hash(off)} != pin ${PINS.oval[3]}`);
 }

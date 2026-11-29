@@ -8,7 +8,7 @@
 //   3. the race's grid: the haze changes the far view only, the cars and their shadows at the bottom untouched;
 //   4. NEON (no haze in its mood): q changes nothing.
 //   node apps/harness/racer_haze.mjs [<shot dir>] [--track GLACIER|SALT] [--break absent|near] [--print-pins]
-// --break absent (key N: the haze built, never applied) and --break near (key P: every band one nearer) must be caught.
+// --break absent (key N: the haze built, never applied) and --break near (key ": every band one nearer) must be caught.
 import { mkdir, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { diskHook } from "./racer_disk.mjs";
@@ -48,7 +48,7 @@ async function boot(taps = T.taps) {
     key(S, "5");
     for (let i = 0; i < taps; i++) key(S, "t");
     if (BREAK === "absent") key(S, "N");
-    if (BREAK === "near") key(S, "P");
+    if (BREAK === "near") key(S, "\"");
     const view = () => {
         const vb = S.machine.hwVideoBase(), dv = new DataView(S.memory.buffer, vb, OFF_PAL);
         const p = [0, 1].find((q) => S.demo.isPlaneEnabled(q)) ?? 0;

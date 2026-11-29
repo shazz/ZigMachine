@@ -33,7 +33,7 @@ pub fn handle(self: anytype, cp: u32) void {
         },
         'f' => self.p.cpu_fill = !self.p.cpu_fill,
         '?' => @import("polysink.zig").break_short = true, // racer_poly.mjs --break: records lose a vertex
-        '/' => self.p.use_poly = !self.p.use_poly, // R85 phase B: CHISEL POLY fills (when zg.caps.has(.chisel_poly))
+        'P' => self.p.use_poly = !self.p.use_poly, // R85 phase B: CHISEL POLY fills (when zg.caps.has(.chisel_poly)); was '/', which AZERTY never sent (glass maps US-QWERTY positions)
         'm' => fx.use_zmx = !fx.use_zmx,
         'g' => fx.use_f32 = !fx.use_f32,
         'd' => self.decals = !self.decals,
@@ -76,7 +76,7 @@ pub fn handle(self: anytype, cp: u32) void {
         'I' => arcade.break_feel = true, // racer_feel.mjs --break feel: the arcade's drag doubled
         'K' => @import("zone.zig").break_zone = true, // racer_zone.mjs --break zone: no camera zone anywhere
         'N' => options.breakHaze(self, &haze.break_absent), // racer_haze.mjs --break absent: the haze built, never applied
-        'P' => options.breakHaze(self, &haze.break_near), // ... --break near: every band one nearer (near faces hazed)
+        '"' => options.breakHaze(self, &haze.break_near), // ... --break near: every band one nearer (near faces hazed)
         'O' => @import("under.zig").break_under = true, // racer_bugpass.mjs --break under: a car keyed by its centre's face only
         '+' => @import("frame.zig").ring = (@import("frame.zig").ring + 2) % 6, // the far ring: off, 2, 4 tiles past R
         '`' => @import("prof.zig").nextPage(), // the probe timers on the OSD (prof.zig)

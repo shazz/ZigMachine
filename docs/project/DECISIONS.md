@@ -2461,4 +2461,4 @@ has the LUTs; KESTREL must not change.
 texture in the first record (a second record format later, the reserved u16 marks it).
 **Consequences:** +926 LUT, +698 FF, +5 DSP in CHISEL (5,040 LUT, +0.393 ns routed at 111.1 MHz, OOC). The fill
 becomes CHISEL's pixel rate. The board firmware must clear bit 8 on a CHISEL without POLY before any cart makes it
-its default (ABI_RULES section 5: today every board reports every bit), so the racer's use is opt-in (key `/`).
+its default (ABI_RULES section 5: today every board reports every bit), so the racer's use is opt-in (key `P`, Shift+P; first `/`, moved 29 Nov because glass maps US-QWERTY key positions and `/` never reached the cart from a French AZERTY keyboard).

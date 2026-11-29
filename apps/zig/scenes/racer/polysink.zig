@@ -2,7 +2,7 @@
 // RACER: the third fill path (R85 phase B, PEREGRINE's CHISEL S2): the kept polygons go to CHISEL
 // as POLY records (zg.chisel_poly, 40 bytes each) and CHISEL scan-converts them itself with the
 // emitter's own walk (machine/blitter_poly.zig = poly.zig), so the CPU stores 11 words a polygon
-// instead of walking its edges. Asked for (zg.caps.has(.chisel_poly)) and opt-in (key /); without
+// instead of walking its edges. Asked for (zg.caps.has(.chisel_poly)) and opt-in (key P, Shift+P); without
 // the unit the AFFINE path runs. The pixels are the CPU fill's (racer_poly.mjs). A car's shadow or
 // smoke reads the plane: the records before it fire, CHISEL is synced, and the CPU darkens through
 // the AffineSink as before. Records in two halves of PER: one runs while the other fills (each
