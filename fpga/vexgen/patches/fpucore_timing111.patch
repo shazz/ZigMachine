@@ -1,0 +1,110 @@
+# ZigMachine patch on the pinned VexRiscv, applied by vexgen/gen.sh AFTER fpucore_round_pipe.patch (the glob's
+# order; its context is that patch's result): FpuParameter options for PEREGRINE's RV32D core at 111.1 MHz
+# (R85, docs/hardware/boards/PEREGRINE_F64.md "111.1 MHz"). Each defaults to false and its edits sit on existing
+# lines, so every core without it is the same netlist, byte for byte.
+#   addPipe: the adder's alignment shift count from two registered differences (no latency).
+#   mulPipe: the multiplier's exponent forms for both normalisation outcomes, registered a stage early (no latency).
+diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
+--- a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
++++ b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
+@@ -934,7 +934,7 @@
+       val mulC2 = UInt(p.internalMantissaSize*2+2 bits)
+     }
+     class Sum2Output extends MathWithExp{
+-      val mulC = UInt(p.internalMantissaSize*2+2 bits)
++      val mulC = UInt(p.internalMantissaSize*2+2 bits); val expP1 = p.mulPipe generate UInt(p.internalExponentSize+1 bits); val expM0, expM1 = p.mulPipe generate UInt(p.internalExponentSize bits); val uf0, uf1 = p.mulPipe generate Bool()
+     }
+ 
+     val sum1 = new Area {
+@@ -954,7 +954,7 @@
+       val isCommited = commitConsume(_.mul, input.source, input.fire)
+       val output = input.haltWhen(!isCommited).swapPayload(new Sum2Output())
+       output.payload.assignSomeByName(input.payload)
+-      output.mulC := sum
++      output.mulC := sum; if (p.mulPipe) { val e1 = input.exp + 1; val thr = muxDouble[UInt](input.format)(exponentOne + exponentOne - 1023 - 53) (exponentOne + exponentOne - 127 - 24); output.expP1 := e1; output.expM0 := (input.exp - exponentOne).resized; output.expM1 := (e1 - exponentOne).resized; output.uf0 := input.exp < thr; output.uf1 := e1 < thr }
+     }
+ 
+     val norm = new Area{
+@@ -962,20 +962,20 @@
+       val (mulHigh, mulLow) = input.mulC.splitAt(p.internalMantissaSize-1)
+       val scrap = mulLow =/= 0
+       val needShift = mulHigh.msb
+-      val exp = input.exp + U(needShift)
++      val exp = if (p.mulPipe) (needShift ? input.expP1 | input.exp) else input.exp + U(needShift)
+       val man = needShift ? mulHigh(1, p.internalMantissaSize+1 bits) | mulHigh(0, p.internalMantissaSize+1 bits)
+       scrap setWhen(needShift && mulHigh(0))
+       val forceZero = input.rs1.isZero || input.rs2.isZero
+       val underflowThreshold = muxDouble[UInt](input.format)(exponentOne + exponentOne - 1023 - 53) (exponentOne + exponentOne - 127 - 24)
+       val underflowExp = muxDouble[UInt](input.format)(exponentOne - 1023 - 54) (exponentOne - 127 - 25)
+-      val forceUnderflow = exp <  underflowThreshold
++      val forceUnderflow = if (p.mulPipe) (needShift ? input.uf1 | input.uf0) else exp <  underflowThreshold
+       val forceOverflow = input.rs1.isInfinity || input.rs2.isInfinity
+       val infinitynan = ((input.rs1.isInfinity || input.rs2.isInfinity) && (input.rs1.isZero || input.rs2.isZero))
+       val forceNan = input.rs1.isNan || input.rs2.isNan || infinitynan
+ 
+       val output = p.writeFloating()
+       output.sign := input.rs1.sign ^ input.rs2.sign
+-      output.exponent := (exp - exponentOne).resized
++      if (p.mulPipe) output.exponent := (needShift ? input.expM1 | input.expM0) else output.exponent := (exp - exponentOne).resized
+       output.mantissa := man.asUInt
+       output.setNormal
+       val NV = False
+@@ -1368,7 +1368,7 @@
+ 
+     class PreShifterOutput extends AddInput{
+       val absRs1Bigger = Bool()
+-      val rs1ExponentBigger = Bool()
++      val rs1ExponentBigger = Bool(); val exp21, exp12 = p.addPipe generate UInt(p.internalExponentSize + 1 bits)
+     }
+ 
+     val preShifter = new Area{
+@@ -1383,7 +1383,7 @@
+ 
+       output.payload.assignSomeByName(input.payload)
+       output.absRs1Bigger := absRs1Bigger
+-      output.rs1ExponentBigger := rs1ExponentBigger
++      output.rs1ExponentBigger := rs1ExponentBigger; if (p.addPipe) { output.exp21 := exp21; output.exp12 := input.rs1.exponent -^ input.rs2.exponent }
+     }
+ 
+     class ShifterOutput extends AddInput{
+@@ -1399,8 +1399,8 @@
+       val output = input.swapPayload(new ShifterOutput)
+       output.payload.assignSomeByName(input.payload)
+ 
+-      val exp21 = input.rs2.exponent -^ input.rs1.exponent
+-      val shiftBy = exp21.asSInt.abs//rs1ExponentBigger ? (0-exp21) | exp21
++      val exp21 = if (p.addPipe) input.exp21 else input.rs2.exponent -^ input.rs1.exponent
++      val shiftBy = if (p.addPipe) (exp21.msb ? input.exp12 | exp21) else exp21.asSInt.abs//rs1ExponentBigger ? (0-exp21) | exp21
+       val shiftOverflow = (shiftBy >= p.internalMantissaSize+1+addExtraBits)
+       val passThrough = shiftOverflow || (input.rs1.isZero) || (input.rs2.isZero)
+ 
+@@ -1737,6 +1737,17 @@
+     }
+     discardCount
+   }
++
++  // ZigMachine (fpga/vexgen/patches/fpucore_timing111.patch) addPipe: the adder's alignment shift count from two
++  // differences registered by the pre-shifter (exp21 = rs2 - rs1 and exp12 = rs1 - rs2, both computed beside the
++  // magnitude compare that stage already makes): the shifter stage picks one by exp21's sign instead of
++  // subtracting and negating in front of its 56-bit barrel shift. |rs2 - rs1| is rs1 - rs2 when the difference
++  // is negative, so the count is the same number; no latency. Edits on existing lines, as roundPipe's.
++  // mulPipe: the multiplier's normalisation picks its exponent forms instead of computing them: the sum stage
++  // (sum2, beside its mantissa adder) registers what norm derives from the exponent for both outcomes of the
++  // one-bit normalisation shift (exp and exp + 1: the biased result, the underflow compare), and norm selects
++  // by the product's top bit. The same values, a mux where two carry chains stood in front of the merge and
++  // roundPipe's shift count; no latency.
+ }
+ 
+ 
+diff -ru a/src/main/scala/vexriscv/ip/fpu/Interface.scala b/src/main/scala/vexriscv/ip/fpu/Interface.scala
+--- a/src/main/scala/vexriscv/ip/fpu/Interface.scala
++++ b/src/main/scala/vexriscv/ip/fpu/Interface.scala
+@@ -126,7 +126,7 @@
+                          withDivSqrt : Boolean = false,
+                          withDiv : Boolean = true,
+                          withSqrt : Boolean = true,
+-                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false){
++                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false, addPipe : Boolean = false, mulPipe : Boolean = false){
+ 
+   val internalMantissaSize = if(withDouble) 52 else 23
+   val storeLoadType = HardType(Bits(if(withDouble) 64 bits else 32 bits))

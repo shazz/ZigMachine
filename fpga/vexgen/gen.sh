@@ -47,6 +47,9 @@ for spec in "$@"; do
             double) opts+=" --double" ;;
             fpupipe) opts+=" --fpuPipe" ;;
             roundpipe) opts+=" --roundPipe" ;;
+            dmux) opts+=" --dMux" ;;
+            addpipe) opts+=" --addPipe" ;;
+            mulpipe) opts+=" --mulPipe" ;;
             brk=*) opts+=" --brk ${f#brk=}" ;;
             snd) opts+=" --prefix ZmSnd_" ;;
             nodiv) opts+=" --noDiv" ;;
