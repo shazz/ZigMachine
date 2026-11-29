@@ -43,7 +43,7 @@
   <main>
     <section class="hero" id="top">
       <h1>Programmer's guide</h1>
-      <ul class="stats"><li><a href="#hw-abi-machine-exports"><b>29</b>ABI exports</a></li><li><a href="#zigos-logicalfb-a-plane"><b>126</b>library methods</a></li><li><a href="#geometry-resolution"><b>117</b>constants / registers</a></li></ul>
+      <ul class="stats"><li><a href="#hw-abi-machine-exports"><b>29</b>ABI exports</a></li><li><a href="#zigos-logicalfb-a-plane"><b>126</b>library methods</a></li><li><a href="#geometry-resolution"><b>120</b>constants / registers</a></li></ul>
       <div class="intro">
 ZigMachine is a fantasy console: a <b>sealed hardware</b> core (compiled to two
 <code>machine-*.wasm</code> binaries you never edit) plus an <b>open library</b>
@@ -58,7 +58,7 @@ select it in <code>apps/floppy.zig</code>.
 screen step by step in Zig, C and Rust, and runs each step on the real machine.
 This page is the reference you reach for afterwards.</p>
 </div>
-      <p class="stamp">Generated 2026-11-23 by tools/gen_docs.py from machine/sdk, libs/zig, rom/gem and docs/*.md</p>
+      <p class="stamp">Generated 2026-11-29 by tools/gen_docs.py from machine/sdk, libs/zig, rom/gem and docs/*.md</p>
     </section>
     <section class="ref" id="examples">
       <header class="sec-h"><span class="eyebrow">Start</span><h2>Examples<small>six scenes, in Zig</small></h2></header>
@@ -188,7 +188,7 @@ fb.<span class="tok-fn">setFrameBufferHBLHandler</span>(<span class="tok-num">0<
 <tr><td><code>REG_FB_HBL_PURE</code></td><td><code>0x74</code></td><td><span class="type">u8 &times;4</span></td><td class="meaning">1 = plane p&#x27;s HBL handler is pure (0x74..0x77)</td></tr>
 <tr><td><code>REG_FB_COPPER</code></td><td><code>0x78</code></td><td><span class="type">u16 &times;4</span></td><td class="meaning">(0x78..0x7F, the register block&#x27;s last bytes)</td></tr>
 </tbody></table></section>
-<section class="ref" id="blitter-registers"><header class="sec-h"><span class="eyebrow">Machine</span><h2>Blitter registers<small>OFF_BLIT + …</small></h2><span class="count">36 entries</span></header><table class="regs"><thead><tr><th>Name</th><th>Value</th><th>Type</th><th>Meaning</th></tr></thead><tbody>
+<section class="ref" id="blitter-registers"><header class="sec-h"><span class="eyebrow">Machine</span><h2>Blitter registers<small>OFF_BLIT + …</small></h2><span class="count">38 entries</span></header><table class="regs"><thead><tr><th>Name</th><th>Value</th><th>Type</th><th>Meaning</th></tr></thead><tbody>
 <tr><td><code>BLIT_QUEUE_WORDS</code></td><td><code>512</code></td><td></td><td class="meaning"></td></tr>
 <tr><td><code>BLIT_QUEUE_BYTES</code></td><td><code>BLIT_QUEUE_WORDS * 4</code></td><td></td><td class="meaning"></td></tr>
 <tr><td><code>BLIT_COMMAND</code></td><td><code>OFF_BLIT + 0x00</code></td><td><span class="type">u8</span></td><td class="meaning">0 NOP 1 BLIT 2 FILL 3 LINE 4 TRIANGLE</td></tr>
@@ -224,9 +224,11 @@ fb.<span class="tok-fn">setFrameBufferHBLHandler</span>(<span class="tok-num">0<
 <tr><td><code>BLIT_U_OFF</code></td><td><code>BLIT_X1</code></td><td><span class="type">u16</span></td><td class="meaning">MAP: added to every map u</td></tr>
 <tr><td><code>BLIT_V_OFF</code></td><td><code>BLIT_Y1</code></td><td><span class="type">u16</span></td><td class="meaning">MAP: added to every map v</td></tr>
 <tr><td><code>BLIT_SPAN_BYTES</code></td><td><code>24</code></td><td></td><td class="meaning"></td></tr>
+<tr><td><code>BLIT_POLY_BYTES</code></td><td><code>40</code></td><td></td><td class="meaning"></td></tr>
+<tr><td><code>BLIT_POLY_MAXV</code></td><td><code>9</code></td><td></td><td class="meaning"></td></tr>
 <tr><td><code>BLIT_COLL</code></td><td><code>OFF_BLIT + 0x66</code></td><td><span class="type">u8</span></td><td class="meaning">(outside the QUEUE&#x27;s words: a status, not a parameter)</td></tr>
 </tbody></table></section>
-<section class="ref" id="blitter-commands-control-minterms"><header class="sec-h"><span class="eyebrow">Machine</span><h2>Blitter control<small>commands, CON_* bits, minterms</small></h2><span class="count">25 entries</span></header><table class="regs"><thead><tr><th>Name</th><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<section class="ref" id="blitter-commands-control-minterms"><header class="sec-h"><span class="eyebrow">Machine</span><h2>Blitter control<small>commands, CON_* bits, minterms</small></h2><span class="count">26 entries</span></header><table class="regs"><thead><tr><th>Name</th><th>Value</th><th>Meaning</th></tr></thead><tbody>
 <tr><td><code>BLIT_CMD_NOP</code></td><td><code>0</code></td><td class="meaning"></td></tr>
 <tr><td><code>BLIT_CMD_BLIT</code></td><td><code>1</code></td><td class="meaning"></td></tr>
 <tr><td><code>BLIT_CMD_FILL</code></td><td><code>2</code></td><td class="meaning"></td></tr>
@@ -235,6 +237,7 @@ fb.<span class="tok-fn">setFrameBufferHBLHandler</span>(<span class="tok-num">0<
 <tr><td><code>BLIT_CMD_QUEUE</code></td><td><code>5</code></td><td class="meaning">1.11.0: run the descriptors at BLIT_Q_START/COUNT (see above)</td></tr>
 <tr><td><code>BLIT_CMD_AFFINE</code></td><td><code>6</code></td><td class="meaning">1.11.0: textured spans from a list (see BLIT_SPAN_*)</td></tr>
 <tr><td><code>BLIT_CMD_MAP</code></td><td><code>7</code></td><td class="meaning">1.11.0: W x H box, each pixel&#x27;s texel from a (u, v) map (see below)</td></tr>
+<tr><td><code>BLIT_CMD_POLY</code></td><td><code>8</code></td><td class="meaning">1.21.0: convex polygons from a list, as AFFINE flat spans (see BLIT_POLY_*)</td></tr>
 <tr><td><code>CON_USEA</code></td><td><code>1 &lt;&lt; 0</code></td><td class="meaning">channel A enabled</td></tr>
 <tr><td><code>CON_USEB</code></td><td><code>1 &lt;&lt; 1</code></td><td class="meaning">channel B enabled</td></tr>
 <tr><td><code>CON_USEC</code></td><td><code>1 &lt;&lt; 2</code></td><td class="meaning">channel C enabled</td></tr>

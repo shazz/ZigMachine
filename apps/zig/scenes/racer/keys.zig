@@ -32,6 +32,8 @@ pub fn handle(self: anytype, cp: u32) void {
             if (self.drive.mode != .bench and self.game.mode != .bench) self.play_r = self.r; // a bench lap's knob is its own
         },
         'f' => self.p.cpu_fill = !self.p.cpu_fill,
+        '?' => @import("polysink.zig").break_short = true, // racer_poly.mjs --break: records lose a vertex
+        '/' => self.p.use_poly = !self.p.use_poly, // R85 phase B: CHISEL POLY fills (when zg.caps.has(.chisel_poly))
         'm' => fx.use_zmx = !fx.use_zmx,
         'g' => fx.use_f32 = !fx.use_f32,
         'd' => self.decals = !self.decals,

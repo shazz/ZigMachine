@@ -262,6 +262,7 @@ pub const BLIT_CMD_TRIANGLE: u8 = 4;
 pub const BLIT_CMD_QUEUE: u8 = 5; // 1.11.0: run the descriptors at BLIT_Q_START/COUNT (see above)
 pub const BLIT_CMD_AFFINE: u8 = 6; // 1.11.0: textured spans from a list (see BLIT_SPAN_*)
 pub const BLIT_CMD_MAP: u8 = 7; // 1.11.0: W x H box, each pixel's texel from a (u, v) map (see below)
+pub const BLIT_CMD_POLY: u8 = 8; // 1.21.0: convex polygons from a list, as AFFINE flat spans (see BLIT_POLY_*)
 
 // --- CHISEL v2 (1.11.0): AFFINE and MAP --------------------------------------------
 // Both read a TEXTURE through channel A: texel (U, V) at A_BASE + V * A_STRIDE + U
@@ -291,6 +292,16 @@ pub const BLIT_SPAN_COUNT: usize = OFF_BLIT + 0x1C; // u16 AFFINE spans in the l
 pub const BLIT_U_OFF: usize = BLIT_X1; // u16 MAP: added to every map u
 pub const BLIT_V_OFF: usize = BLIT_Y1; // u16 MAP: added to every map v
 pub const BLIT_SPAN_BYTES: usize = 24;
+// POLY (1.21.0, capability bit 8 chisel_poly, PEREGRINE's CHISEL S2: R85): SPAN_COUNT polygons of
+// BLIT_POLY_BYTES at SPAN_BASE (absolute, 4-aligned, the whole list in cart RAM or the ROM window, as AFFINE's).
+// A polygon is n:u8 (3..9), colour:u8, 0:u16, then 9 vertices x:i16, y:i16 in Q4 (1/16 px; n are read).
+// Each is scan-converted as Kestrel Racing's emitter does (apps/zig/scenes/racer/poly.zig): a row y covers it
+// where its centre y + 0.5 falls, a span is the pixels whose centre lies in [left, right), each edge walked
+// from its upper end with one slope; rows outside [clip y0, clip y1) and pixels past clip x1 are not made.
+// Each span is then AFFINE's with u0 = colour << 16, v0 = du = dv = 0: the texel (colour, 0) of the
+// texture, so a 256-texel palette row draws the colour (or a remap of it). Convex polygons only.
+pub const BLIT_POLY_BYTES: usize = 40;
+pub const BLIT_POLY_MAXV: usize = 9;
 // COLL (1.11.0): bit 0 set by an op run with CON2.COLL_EN that wrote a pixel over a
 // non-zero destination byte; sticky until the program writes the byte (0) itself.
 pub const BLIT_COLL: usize = OFF_BLIT + 0x66; // u8 (outside the QUEUE's words: a status, not a parameter)
@@ -407,7 +418,7 @@ pub const ROM_RAM_BYTES: usize = ROM_RAM_TOP - ROM_RAM_BASE; // 2 MiB
 // rebuild the C/Rust carts; node apps/harness/disk_check.mjs is what catches it.
 pub const SHARED_PAGES: u32 = 128;
 
-pub const ZM_HW_VERSION: u32 = 0x0001_1400; // 1.20.0 — capability bit 6 bard_fm: the BARD queue's FM device (zg.bard.fm, machineVgmSfx*: docs/project/DECISIONS.md 2026-11-24); 1.19.0 — the capability word: env.hwCaps() (machine/sdk/caps.zig, docs/hardware/ABI_RULES.md), hwSetCaps for the host; 1.18.0 — ASTROLABE (SPIKE): env.hwAstro(desc, count), the f64 coprocessor's descriptors (machine/sdk/astro.zig, docs/project/DECISIONS.md 2026-11-09 "ASTROLABE"); 1.17.0 — the desk mode: RESOLUTION = RES_DESK, plane 0 alone at 640x480 1:1, hwRenderDesk/hwDeskActive/hwDeskAvailable (docs/project/DECISIONS.md 2026-11-08 "GEM desk mode"); 1.16.0 — the true-colour fade: REG_TC_FADE + REG_TC_OFS_R/G/B per plane, also copper REG targets (docs/project/DECISIONS.md 2026-11-03 "True-colour fade"); 1.15.0 — the true-colour plane: FB_MODE_TRUECOLOR (5) / _FULL (6), RGB565 through FRESCO's painter (docs/project/DECISIONS.md 2026-11-02 "True-colour plane"); 1.14.0 — a cart may claim the four Paula channels (env.hostPaula*: chip RAM uploads, timed Amiga register writes; docs/project/DECISIONS.md 2026-11-02); 1.13.0 — the cart RAM window is 3 MiB [0x100000..0x400000), video at 0x400000, ROM RAM at 0x600000, 8 MiB in all (1.12.0: 4 MiB, never on the board; 1.11.0: CHISEL v2 QUEUE/AFFINE/MAP/mirror/collision/area fill; 1.10.0: copper LBASE + HSCROLL on overscan; 1.9.0: REG_FB_COPPER)
+pub const ZM_HW_VERSION: u32 = 0x0001_1500; // 1.21.0 — CHISEL POLY (8): convex polygons as flat AFFINE spans, capability bit 8 chisel_poly (PEREGRINE's CHISEL S2, R85); 1.20.0 — capability bit 6 bard_fm: the BARD queue's FM device (zg.bard.fm, machineVgmSfx*: docs/project/DECISIONS.md 2026-11-24); 1.19.0 — the capability word: env.hwCaps() (machine/sdk/caps.zig, docs/hardware/ABI_RULES.md), hwSetCaps for the host; 1.18.0 — ASTROLABE (SPIKE): env.hwAstro(desc, count), the f64 coprocessor's descriptors (machine/sdk/astro.zig, docs/project/DECISIONS.md 2026-11-09 "ASTROLABE"); 1.17.0 — the desk mode: RESOLUTION = RES_DESK, plane 0 alone at 640x480 1:1, hwRenderDesk/hwDeskActive/hwDeskAvailable (docs/project/DECISIONS.md 2026-11-08 "GEM desk mode"); 1.16.0 — the true-colour fade: REG_TC_FADE + REG_TC_OFS_R/G/B per plane, also copper REG targets (docs/project/DECISIONS.md 2026-11-03 "True-colour fade"); 1.15.0 — the true-colour plane: FB_MODE_TRUECOLOR (5) / _FULL (6), RGB565 through FRESCO's painter (docs/project/DECISIONS.md 2026-11-02 "True-colour plane"); 1.14.0 — a cart may claim the four Paula channels (env.hostPaula*: chip RAM uploads, timed Amiga register writes; docs/project/DECISIONS.md 2026-11-02); 1.13.0 — the cart RAM window is 3 MiB [0x100000..0x400000), video at 0x400000, ROM RAM at 0x600000, 8 MiB in all (1.12.0: 4 MiB, never on the board; 1.11.0: CHISEL v2 QUEUE/AFFINE/MAP/mirror/collision/area fill; 1.10.0: copper LBASE + HSCROLL on overscan; 1.9.0: REG_FB_COPPER)
 
 // Register-block overlaps are SILENT (two names, one byte), so the BEAM and RAM
 // ARENA layouts prove at compile time that they clear their neighbours.

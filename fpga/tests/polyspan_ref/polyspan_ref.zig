@@ -1,12 +1,22 @@
 // The oracle of zm_blit_poly (CHISEL S2, R85 phase B): the racer's own emitter (apps/zig/scenes/racer/poly.zig),
-// run over a script of polygons, writes the spans it emits. Script lines: `p y_min y_max w colour n x0 y0 ... x(n-1)
+// run over a script of polygons, writes the spans it emits; the machine's POLY walk (machine/blitter_poly.zig, the
+// browser's model of the op) must give the same spans for every polygon, or the run fails. Script lines: `p y_min y_max w colour n x0 y0 ... x(n-1)
 // y(n-1)` (Q4 vertices); trace lines: `s y x0 x1 colour` a span, `e` after each polygon.
 //   polyspan_ref <script> <trace>
 const std = @import("std");
 const poly = @import("poly");
+const mpoly = @import("mpoly");
 
 var gpa: std.mem.Allocator = undefined;
 var out: std.ArrayList(u8) = .empty;
+
+var model: std.ArrayList(u8) = .empty;
+const Model = struct {
+    c: u8,
+    pub fn span(m: *Model, y: i32, x0: i32, x1: i32) void {
+        model.print(gpa, "s {d} {d} {d} {d}\n", .{ y, x0, x1, m.c }) catch unreachable;
+    }
+};
 
 const Rec = struct {
     pub fn span(_: *Rec, y: i32, x0: i32, x1: i32, c: u8) void {
@@ -38,7 +48,15 @@ pub fn main(init: std.process.Init) !void {
             ys[k] = try std.fmt.parseInt(i16, t.next().?, 10);
         }
         var em = poly.Emitter(Rec){ .sink = &rec, .y_min = v[0], .y_max = v[1], .w = v[2] };
+        const at = out.items.len;
         em.poly(xs[0..n], ys[0..n], @intCast(v[3]));
+        model.clearRetainingCapacity();
+        var m = Model{ .c = @intCast(v[3]) };
+        mpoly.walk(xs[0..n], ys[0..n], v[0], v[1], v[2], &m);
+        if (!std.mem.eql(u8, model.items, out.items[at..])) {
+            std.debug.print("the machine's POLY walk differs from the emitter: {s}\n", .{line});
+            return error.ModelDiffers;
+        }
         try out.appendSlice(gpa, "e\n");
     }
     try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = trace, .data = out.items });

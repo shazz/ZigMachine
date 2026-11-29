@@ -109,6 +109,7 @@ pub const Blitter = @import("blitter.zig").Blitter;
 pub const chisel_async = @import("chisel_async.zig"); // KESTREL: hwBlit returns before CHISEL ends (opt-in)
 pub const blit_queue = @import("blit_queue.zig"); // HW 1.11.0 QUEUE: many small blitter ops for one hwBlit
 pub const chisel_v2 = @import("chisel_v2.zig"); // HW 1.11.0: AFFINE spans, MAP, mirrored bobs, area fill, collision
+pub const chisel_poly = @import("chisel_poly.zig"); // HW 1.21.0: POLY, convex polygons scan-converted in CHISEL (caps chisel_poly)
 pub const chisel_copy = @import("chisel_copy.zig"); // a copy into VRAM: the CPU below 8 KB, CHISEL above
 pub const BlitVec2 = @import("blitter.zig").Vec2;
 pub const Minterm = @import("blitter.zig").Minterm;

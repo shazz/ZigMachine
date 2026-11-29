@@ -147,6 +147,9 @@ pub const BLIT_CMD_QUEUE = memmap.BLIT_CMD_QUEUE;
 // CHISEL v2 (1.11.0): AFFINE / MAP and the small-ops bundle (memmap.zig "CHISEL v2", libs/zig/chisel_v2.zig)
 pub const BLIT_CMD_AFFINE = memmap.BLIT_CMD_AFFINE;
 pub const BLIT_CMD_MAP = memmap.BLIT_CMD_MAP;
+pub const BLIT_CMD_POLY = memmap.BLIT_CMD_POLY; // 1.21.0, capability chisel_poly (libs/zig/chisel_poly.zig)
+pub const BLIT_POLY_BYTES = memmap.BLIT_POLY_BYTES;
+pub const BLIT_POLY_MAXV = memmap.BLIT_POLY_MAXV;
 pub const BLIT_U_MASK = memmap.BLIT_U_MASK;
 pub const BLIT_V_MASK = memmap.BLIT_V_MASK;
 pub const BLIT_SPAN_BASE = memmap.BLIT_SPAN_BASE;

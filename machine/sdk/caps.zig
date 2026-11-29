@@ -1,4 +1,4 @@
-// The capability word (HW 1.19.0, bard_fm 1.20.0; system table 1.28): which OPTIONAL units this machine has.
+// The capability word (HW 1.19.0, bard_fm 1.20.0, ziggy_f64 7: no version step, chisel_poly 1.21.0; system table 1.28): which OPTIONAL units this machine has.
 // docs/hardware/ABI_RULES.md is the contract; this file is the bit table.
 //
 // A cart that uses an optional unit asks first (`zg.caps.has(.astro)`) and falls back when the bit is
@@ -23,10 +23,18 @@ pub const Cap = enum(u5) {
     /// The BARD queue's FM device (HW 1.20.0): a cart's timed writes to the YM2612 + SN76489 under the
     /// VGM tune (zg.bard.fm). Clear: the device's writes are refused; play the tune without effects.
     bard_fm = 6,
+    /// An f64 FPU on ZIGGY (RV32D: PEREGRINE's f64 bitstream, R85 improvement 5) AND a system image built to use
+    /// it (ZM_FPU=2): the cart's f64 is the FPU's, ~16-27x libgcc's soft f64. The board's firmware declares it
+    /// only then (fpga/cycles/bcaps.c), so KESTREL reads 0. Clear: keep f64 out of per-frame code.
+    ziggy_f64 = 7,
+    /// CHISEL's POLY op (HW 1.21.0): convex polygons scan-converted in the blitter (PEREGRINE's CHISEL S2, R85).
+    /// The browser and the native host set it (the machine draws POLY); a board only from a bitstream built with
+    /// it. Clear: scan-convert on the CPU and draw the spans with AFFINE (the same pixels).
+    chisel_poly = 8,
 };
 
 /// The bits defined so far: the mask a host may set; everything else is dropped.
-pub const ALL: u32 = (1 << 7) - 1;
+pub const ALL: u32 = (1 << 9) - 1;
 
 pub fn bit(c: Cap) u32 {
     return @as(u32, 1) << @intFromEnum(c);

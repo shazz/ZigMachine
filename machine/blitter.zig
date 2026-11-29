@@ -61,6 +61,7 @@ pub fn runOp(cmd: u8) void {
         memmap.BLIT_CMD_TRIANGLE => ops.doTriangle(d, d_stride, clip, con2, &cost),
         memmap.BLIT_CMD_AFFINE => tex.doAffine(d, d_stride, clip, con, con2, &cost),
         memmap.BLIT_CMD_MAP => tex.doMap(d, d_stride, clip, con, con2, &cost),
+        memmap.BLIT_CMD_POLY => tex.doPoly(d, d_stride, clip, con, con2, &cost),
         else => {},
     }
 

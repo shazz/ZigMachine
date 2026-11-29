@@ -21,6 +21,7 @@ FPGA = Path(__file__).resolve().parent.parent
 BUILD = FPGA / "build" / "tests" / "polyspan"
 ZIG = os.environ.get("ZIG", str(Path.home() / ".local/zig/0.16.0/zig"))
 EMITTER = FPGA.parent / "apps/zig/scenes/racer/poly.zig"
+MODEL = FPGA.parent / "machine/blitter_poly.zig"  # the browser's POLY: the oracle fails if it differs from EMITTER
 RTL = ["rtl/blitter/zm_blit_poly.v"]
 
 pytestmark = pytest.mark.skipif(shutil.which("verilator") is None, reason="needs verilator")
@@ -110,7 +111,7 @@ def build_tb(root: Path = FPGA, out: Path = BUILD / "obj") -> Path:
 def oracle() -> dict[str, Path]:
     BUILD.mkdir(parents=True, exist_ok=True)
     root = FPGA / "tests/polyspan_ref/polyspan_ref.zig"
-    cmd = [ZIG, "build-exe", "-OReleaseSafe", "--dep", "poly", f"-Mroot={root}", f"-Mpoly={EMITTER}"]
+    cmd = [ZIG, "build-exe", "-OReleaseSafe", "--dep", "poly", "--dep", "mpoly", f"-Mroot={root}", f"-Mpoly={EMITTER}", f"-Mmpoly={MODEL}"]
     subprocess.run([*cmd, f"-femit-bin={BUILD / 'polyspan_ref'}"], check=True, cwd=BUILD)
     for seed in (1, 2):
         (BUILD / f"seed{seed}.txt").write_text(make_script(seed))

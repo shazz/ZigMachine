@@ -13,6 +13,7 @@ const hide = @import("hide.zig");
 const palette = @import("palette.zig");
 const poly = @import("poly.zig");
 const sinks = @import("sinks.zig");
+const polysink = @import("polysink.zig");
 const xf = @import("xform.zig");
 
 var bd_spans: [xf.Y1 - xf.Y0]zg.chisel_v2.Span = undefined;
@@ -22,6 +23,8 @@ pub const Painter = struct {
     os: *zg.ZigOS,
     cpu: sinks.CpuSink = .{},
     aff: sinks.AffineSink,
+    use_poly: bool = false, // key /: CHISEL POLY when the unit is there (polysink.zig), else AFFINE
+    ps: polysink.PolySink = .{},
     cpu_fill: bool = false, // CHISEL AFFINE by default since the board optimisation (~1.3 ms a 32X race frame); key f the CPU's
 
     pub fn sky(self: *Painter, fb: *zg.LogicalFB, v: *const cam.View, yaw: u32) void {
@@ -48,7 +51,7 @@ pub const Painter = struct {
         } else {
             self.aff.begin(fb); // WHY: the course and car selects fill without sky(), which began the sink on the 3D view's page
             var e = poly.Emitter(sinks.AffineSink){ .sink = &self.aff, .y_min = xf.Y0, .y_max = xf.Y1, .w = 320 };
-            f.emit(sinks.AffineSink, &e);
+            if (self.use_poly and self.ps.ready()) polysink.emit(f, &self.ps, &e) else f.emit(sinks.AffineSink, &e);
             self.aff.flush();
             self.os.blitSync(); // the last op's tail counts in this frame's time (a NOP in the browser: pins hold)
             c.spans = self.aff.spans;

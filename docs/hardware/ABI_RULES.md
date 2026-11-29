@@ -46,8 +46,11 @@ mirrors (`apps/c`, `apps/rust`) carry only memory helpers, so no header changes.
 | 4 | `ziggy_fpu` | ZIGGY has an f32 FPU | integer / fixed point (the rule for per-frame code anyway) |
 | 5 | `joy2` | a second pad reaches `input2` / `inputRelease2` | player 2 is merged into player 1 |
 | 6 | `bard_fm` | the BARD queue has the FM device (HW 1.20.0, `zg.bard.fm`: timed YM2612 + SN76489 writes under the VGM tune; the browser, the native host and a system with the M4 audio image) | play the tune alone (`zg.requestSong`, `zg.stopSong`), no effects; the device's writes would be refused (counted) |
+| 7 | `ziggy_f64` | ZIGGY has an f64 FPU (RV32D) and the system image uses it: PEREGRINE's f64 bitstream with a ZM_FPU=2 image (R85 improvement 5, docs/hardware/boards/PEREGRINE.md); the browser and the native host set it (their f64 is the host's hardware); the board's firmware declares it only from such an image (`fpga/cycles/bcaps.c`), so KESTREL reads 0 | f64 stays soft-float on the board (~140-560 cycles an op): keep it out of per-frame code, as the CLAUDE.md float rule says (raytrace's key 6 refuses) |
+| 8 | `chisel_poly` | CHISEL's POLY op (HW 1.21.0): convex polygons scan-converted in the blitter, PEREGRINE's CHISEL S2 (R85 improvement 6, `zg.chisel_poly`); the browser and the native host set it (the machine draws POLY); a board only from a bitstream built with SocParams `chisel_poly` (KESTREL's CHISEL has no POLY: its firmware must clear the bit, section 5) | walk the polygons on the CPU and draw the spans with AFFINE (`chisel_v2.affine`): the same pixels (Kestrel Racing's key `/`, `racer_poly.mjs`) |
 
-Bits 7..31 are free.
+Bits 9..31 are free. Bit 7 is `feat/peregrine-f64`'s (R85 improvement 5), copied here word for word so the two
+branches agree on it; bit 8 was taken next (29 Nov).
 
 ### Who sets it
 
