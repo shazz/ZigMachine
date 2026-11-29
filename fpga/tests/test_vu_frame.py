@@ -54,9 +54,9 @@ def _tb() -> Path:
     return exe
 
 
-def _elf(tag: str, brk: str = "") -> Path:
+def _elf(tag: str, brk: str = "", serve: bool = False) -> Path:
     out = BUILD / tag
-    env = {**os.environ, "ZIG": ZIG, "JOB": "1", "VU_BREAK": brk}
+    env = {**os.environ, "ZIG": ZIG, "JOB": "1", "VU_BREAK": brk, "SERVE": "1" if serve else ""}
     subprocess.run([str(FPGA / "tests/vu/build.sh"), "-", str(out), "generic_rv32+m", "1"], check=True,
                    capture_output=True, env=env)  # fmt: skip
     return out / "racer_vu.elf"
@@ -96,6 +96,17 @@ def test_vu_frame_job_equals_the_carts_serve(scenario: str) -> None:
     assert vu[3:] == cart[3:], "the counts, the POLY list or the break list differ"
     if scenario in ("race", "cockpit", "grid"):
         assert cart[2] > 0, "a race frame has shadow and smoke breaks"
+
+
+def test_the_socs_server_loop_answers_the_same_through_its_registers() -> None:
+    """apps/zig/racer_vu_serve.zig, the program the cart's disk ships: kicked through VU_REGS (vu_tb's model of
+    soc/zm_vu_regs.py), it answers the race frame's job as the cart did, and stops at DONE."""
+    _need()
+    snap, job = _snap("race")
+    vu = _vu(_elf("serve", serve=True), snap, job)
+    if vu[0] == ERR_LAYOUT:
+        pytest.skip("site/carts/demo-racer.wasm predates vujob.zig's layout: ./build.sh --fast")
+    assert vu == _answer((snap / "post.bin").read_bytes(), job)
 
 
 @pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="the break tests run with ZM_RTL_BREAK=1")
