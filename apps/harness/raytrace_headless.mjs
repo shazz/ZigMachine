@@ -1,7 +1,8 @@
 // Headless RAYTRACE driver -- boots the sealed machine + demo-raytrace the way
-// site/js/sealed-loader.js does, and runs each of its three maths (keys 1..3, the
-// host's setShadeMode 0..2: Q16.16 and f32 on the cart CPU, f64 on ASTROLABE, here
-// the machine's own hwAstro, as the page binds it).
+// site/js/sealed-loader.js does, and runs each of its four maths (keys 1..3 and 6, the
+// host's setShadeMode 0..2 and 5: Q16.16 and f32 on the cart CPU, f64 on ASTROLABE, here
+// the machine's own hwAstro, as the page binds it, and f64 on the cart CPU, PEREGRINE's
+// RV32D: the machine says ziggy_f64, as every host whose f64 is hardware does).
 //
 // Each mode runs once per answer to env.hostMicros (the benchmark clock,
 // apps/zig/scenes/raytrace/bench.zig):
@@ -33,7 +34,8 @@
 //      hwAstro's own time apart (the machine's stand-in for the ARM, not the cart's
 //      work); a box busy with other jobs still spikes the odd frame, so the worst is printed.
 // Across the modes: the first pictures agree, and so do the converged ones (mean RGB
-// error under 2.5), with the same ray counts within 2 %.
+// error under 2.5), with the same ray counts within 2 %. Key 6 with ziggy_f64 cleared (KESTREL's
+// word, fpga/cycles/bcaps.c) is refused: the run goes on in its mode and the name line changes.
 //
 //   node apps/harness/raytrace_headless.mjs [outdir]            outdir gets PPMs of every mode
 //   node apps/harness/raytrace_headless.mjs --break pixel       one wrong pixel: caught
@@ -43,14 +45,17 @@ import { mkdir, writeFile } from "node:fs/promises";
 import * as R from "./raytrace_lib.mjs";
 
 const { W, IMG_H } = R;
-const MODES = ["fixed", "f32", "astro"];
-const CHUNK = { fixed: 16, f32: 16, astro: 64 };
+const MODES = ["fixed", "f32", "astro", "f64"];
+const KEY = { fixed: 0, f32: 1, astro: 2, f64: 5 }; // setShadeMode's argument (keys 1, 2, 3, 6)
+const CHUNK = { fixed: 16, f32: 16, astro: 64, f64: 16 };
+const ZIGGY_F64 = 7; // machine/sdk/caps.zig
 const PASSES = 16, MAX_FRAMES = 4000, FAKE_US = 500, BUDGET_US = 8000;
 // Pinned fingerprints, rows 0..175 of the RGB frame: [first picture, converged].
 const PINNED = {
     fixed: ["1b69c3e50cfce683ee8758a9179374b9a57f529427a01d357f8089bb5e94e230", "44b5e22c46d95da3a44d26d1dcfd9bcbe84573a07ab18c9daf808918acdd82db"],
     f32: ["721e27b54e431823a09af08b297eaf7ec0b9b4a82515ea8159c6830cf9999266", "5f7fec28104e95f128ebd498f9f961e99e61867e15dde954802e1234b0980367"],
     astro: ["9f1fbc95983a9e7b30e34a7253cbbd23692c746764917785d7541f74991fba06", "4ee076273c18f9fb7824b3b53f7b852449abbacc869089f56d309cec952479df"],
+    f64: ["c4189c5c69328de4f18b2a25a80c3b45ae72b1bc5624172ce63eb4873799ddbc", "5cba59b98d0a43a2c21f49879fde65a715c7cb674cf5c829cdbf626d7282b995"],
 };
 // The runs [mode, clock, to convergence]; a --break run takes the cheap ones that show it.
 const PLAN = {
@@ -79,7 +84,7 @@ const framesToDone = (mode, clock) => (clock === "real" ? 0 : Math.ceil(56320 / 
 // Runs one mode to its first picture (and on to pass 16 when `full`), checking as it goes.
 async function play(mode, clock, full) {
     const m = await R.boot("demo-raytrace", clockFor(clock));
-    m.demo.setShadeMode(MODES.indexOf(mode));
+    m.demo.setShadeMode(KEY[mode]);
     const s = { m, ms: [], astroMs: 0, doneAt: 0, convAt: 0, first: null, rgb: null, tap: null };
     let last = 0, lastPass = 0;
     for (let f = 1; f <= MAX_FRAMES; f++) {
@@ -147,7 +152,7 @@ async function run(mode, clock, full) {
 // Fire (input 5) restarts the run on the next frame; so does a mode key, in its mode: the
 // counters start again and the picture is the coarse preview again, not the finished one.
 function checkRestart(mode, m, done) {
-    for (const [what, act] of [["Fire", () => m.demo.input(5)], ["the next mode's key", () => m.demo.setShadeMode((MODES.indexOf(mode) + 1) % 3)]]) {
+    for (const [what, act] of [["Fire", () => m.demo.input(5)], ["the next mode's key", () => m.demo.setShadeMode(KEY[MODES[(MODES.indexOf(mode) + 1) % MODES.length]])]]) {
         act();
         const r = R.frame(m), tap = R.readTap(r.rgb);
         let same = 0;
@@ -158,7 +163,7 @@ function checkRestart(mode, m, done) {
 }
 
 function compare(runs) {
-    for (const [a, b] of [["fixed", "f32"], ["f32", "astro"], ["fixed", "astro"]]) for (const k of ["rgb", "conv"]) {
+    for (const [a, b] of [["fixed", "f32"], ["f32", "astro"], ["fixed", "astro"], ["f32", "f64"], ["astro", "f64"]]) for (const k of ["rgb", "conv"]) {
         const x = runs[`${a}/none`][k], y = runs[`${b}/none`][k];
         let err = 0;
         for (let i = 0; i < W * IMG_H * 3; i++) err += Math.abs(x[i] - y[i]);
@@ -166,13 +171,30 @@ function compare(runs) {
         console.log(`${a} vs ${b} (${k === "rgb" ? "first" : "converged"}): mean abs RGB error ${mean.toFixed(3)}`);
         check(mean < 2.5, `${a} and ${b} pictures drift apart (mean error ${mean.toFixed(2)})`);
     }
-    for (const [a, b] of [["fixed", "f32"], ["f32", "astro"]]) {
+    for (const [a, b] of [["fixed", "f32"], ["f32", "astro"], ["f32", "f64"]]) {
         const r = [runs[`${a}/none`].tap.rays, runs[`${b}/none`].tap.rays];
         check(Math.abs(r[0] - r[1]) < 0.02 * r[1], `ray counts differ: ${a} ${r[0]}, ${b} ${r[1]}`);
     }
 }
 
+// Key 6 on a machine without ZIGGY's f64 FPU (ziggy_f64 cleared): refused. Mode 2 runs on (its frame
+// counter goes on, its picture is unchanged) and only the name line (rows 177..184) differs from a run
+// that never pressed it.
+async function checkRefusal() {
+    console.log("key 6 without ziggy_f64:");
+    const [off, ref] = [await R.boot("demo-raytrace", null), await R.boot("demo-raytrace", null)];
+    off.machine.hwSetCaps(off.machine.hwCaps() & ~(1 << ZIGGY_F64));
+    for (const m of [off, ref]) { m.demo.setShadeMode(KEY.f32); for (let f = 0; f < 5; f++) R.frame(m); }
+    off.demo.setShadeMode(KEY.f64);
+    const [a, b] = [R.frame(off).rgb, R.frame(ref).rgb], tap = R.readTap(a);
+    const line = (r) => r.subarray(177 * W * 3, 185 * W * 3);
+    check(tap.frames === 6 && tap.pass === R.readTap(b).pass, `key 6 refused: the run restarted (frames ${tap.frames})`);
+    check(R.sha(a.subarray(0, IMG_H * W * 3)) === R.sha(b.subarray(0, IMG_H * W * 3)), "key 6 refused: the picture changed");
+    check(Buffer.compare(Buffer.from(line(a)), Buffer.from(line(b))) !== 0, "key 6 refused: the name line does not say so");
+}
+
 await mkdir(outdir, { recursive: true });
+if (!brk) await checkRefusal();
 const runs = {};
 for (const [mode, clock, full] of PLAN[brk ?? "all"]) runs[`${mode}/${clock}`] = await run(mode, clock, full);
 if (!brk) {

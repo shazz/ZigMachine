@@ -7,6 +7,8 @@
 //   key 4  GFA PUNCH (ST MAGAZINE)  NUCLEUS's 21-line GFA BASIC ray tracer as the ST
 //                 drew it: 16 colours, dithered, line by line (gfa_mode.zig, plane 1)
 //   key 5  GFA PUNCH, KESTREL  the same scene in true colour, refined over 16 samples
+//   key 6  F64    f64 on ZIGGY (float64.zig): PEREGRINE's RV32D FPU (R85 improvement 5). Only when
+//                 zg.caps.has(.ziggy_f64); otherwise the HUD says why and the mode stays as it was
 // Each key restarts the render in that mode; Fire (Space/Enter) restarts the current one.
 // No key() and no ownsKeyboard(): Escape falls through to demo_main.zig's way out.
 //
@@ -30,13 +32,15 @@ const work = @import("work.zig");
 const astro = @import("astro/engine.zig");
 const Shade = @import("shade.zig").Shade;
 const Gfa = @import("gfa_mode.zig").Gfa;
+const mode_name = @import("mode_name.zig");
 
 const ZigOS = zg.ZigOS;
 const DIR_FIRE: u8 = 5;
 const Fixed = trace.Tracer(@import("fixed.zig"));
 const Float = trace.Tracer(@import("float.zig"));
+const Double = trace.Tracer(@import("float64.zig"));
 
-pub const Mode = enum(u8) { fixed, f32, astro, gfa_st, gfa_kestrel };
+pub const Mode = enum(u8) { fixed, f32, astro, gfa_st, gfa_kestrel, f64 };
 const ZIGGY_CHUNK: u32 = 16; // samples between clock reads on ZIGGY
 
 pub const Demo = struct {
@@ -53,6 +57,7 @@ pub const Demo = struct {
     items: [astro.BATCH]work.Item,
     shades: [astro.BATCH]Shade,
     gfa: Gfa,
+    refused: bool, // key 6 without ziggy_f64: the HUD's name line says so until the next restart
 
     const Self = @This();
 
@@ -60,6 +65,7 @@ pub const Demo = struct {
         self.bench.clocked = false;
         self.gfa.bench.clocked = false;
         self.pending = null;
+        self.refused = false;
         self.mode = .fixed;
         zigos.setBackgroundColor(.{ .r = 0, .g = 0, .b = 0, .a = 255 });
         for (&zigos.lfbs) |*p| p.is_enabled = false;
@@ -75,6 +81,7 @@ pub const Demo = struct {
         const gfa = self.mode == .gfa_st or self.mode == .gfa_kestrel;
         zigos.lfbs[0].is_enabled = self.mode != .gfa_st; // one plane on at a time
         zigos.lfbs[1].is_enabled = self.mode == .gfa_st;
+        self.refused = false;
         if (gfa) return self.gfa.restart(zigos, if (self.mode == .gfa_st) .st else .kestrel, &zigos.lfbs[1], self.fb);
         self.work.start();
         self.stats = .{ .rays = 0 };
@@ -85,9 +92,9 @@ pub const Demo = struct {
         hud.draw(zigos, self.fb, self.counters());
     }
 
-    /// Keys 1..5 (the host's setShadeMode 0..4): that mode, from the start.
+    /// Keys 1..6 (the host's setShadeMode 0..5): that mode, from the start.
     pub fn setShadeMode(self: *Self, m: u32) void {
-        if (m <= @intFromEnum(Mode.gfa_kestrel)) self.pending = @enumFromInt(m);
+        if (m <= @intFromEnum(Mode.f64)) self.pending = @enumFromInt(m);
     }
 
     pub fn input(self: *Self, dir: u8) void {
@@ -98,8 +105,15 @@ pub const Demo = struct {
         _ = dt;
         const m = self.pending orelse return;
         self.pending = null;
+        if (m == .f64 and !zg.caps.has(.ziggy_f64)) return self.refuse(zigos);
         self.mode = m;
         self.restart(zigos);
+    }
+
+    /// Key 6 on a machine without ZIGGY's f64 FPU: the run goes on in its mode, the name line says why.
+    fn refuse(self: *Self, zigos: *ZigOS) void {
+        self.refused = true;
+        if (self.mode != .gfa_st and self.mode != .gfa_kestrel) hud.draw(zigos, self.fb, self.counters());
     }
 
     pub fn render(self: *Self, zigos: *ZigOS, dt: f32) void {
@@ -136,6 +150,9 @@ pub const Demo = struct {
             .f32 => for (items, 0..) |it, i| {
                 self.shades[i] = Float.sample(st, it.x, it.y, it.j);
             },
+            .f64 => for (items, 0..) |it, i| {
+                self.shades[i] = Double.sample(st, it.x, it.y, it.j);
+            },
             .astro => self.eng.trace(items, self.shades[0..n], st),
             .gfa_st, .gfa_kestrel => unreachable, // gfa_mode.zig's
         }
@@ -160,7 +177,7 @@ pub const Demo = struct {
     fn counters(self: *const Self) hud.Counters {
         const first_px = if (self.work.pass == 0) self.work.first else work.TOTAL;
         return .{
-            .name = self.name(),
+            .name = mode_name.of(self.mode, self.eng.side(), self.refused),
             .frames = self.frames,
             .rays = self.stats.rays,
             .done = self.work.pass > 0,
@@ -171,20 +188,6 @@ pub const Demo = struct {
             .clocked = self.bench.clocked,
             .px_per_s = self.bench.pixelsPerSecond(first_px),
             .conv_ms = @intCast(@min(self.bench.totalMicros() / 1000, 0xFF_FFFF)),
-        };
-    }
-
-    fn name(self: *const Self) []const u8 {
-        return switch (self.mode) {
-            .fixed => "1 FIXED Q16.16 ON ZIGGY",
-            .f32 => "2 F32 FLOAT ON ZIGGY",
-            .astro => switch (self.eng.side()) {
-                .arm => "3 F64 MATHS ON THE ARM",
-                .soft => "3 F64 ASTRO: ZIGGY (NO ARM)",
-                .host => "3 F64 ASTROLABE (HOST)",
-                .failed => "3 F64 ASTROLABE FAILED",
-            },
-            .gfa_st, .gfa_kestrel => "", // gfa_hud.zig names them
         };
     }
 };
