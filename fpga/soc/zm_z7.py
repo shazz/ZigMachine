@@ -112,6 +112,7 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
         getattr(args, "sound_core", None),
         getattr(args, "ziggy_reads", zm_board_mem.READS),
         getattr(args, "fresco_overlap", 0),
+        getattr(args, "chisel_poly", False),
     )
     if getattr(args, "astro", False):  # ASTROLABE's mailbox (SPIKE, docs/hardware/studies/ARM_FPU_COPROC.md)
         if args.no_glass:
@@ -152,6 +153,7 @@ def _board_soc(
     sound_core: str | None = None,
     reads: str = zm_board_mem.READS,
     fresco_overlap: int = 0,
+    chisel_poly: bool = False,
 ) -> ZigMachineSoC:
     """With the glass: the cart CPU's RAM and the video DMA in PS DDR over HP0/HP1, the CPU
     reset into it (soc/zm_board_mem.py), with `blit` the blitter on HP2 (soc/zm_blit_soc.py),
@@ -176,7 +178,7 @@ def _board_soc(
     zm_board_mem.add_cpu_memory(soc, hp0, posted, read_bypass=read_bypass, reads=reads)
     hp2 = hp_interface() if blit else None
     if hp2 is not None:
-        add_blitter(soc, platform, hp2)
+        add_blitter(soc, platform, hp2, poly=chisel_poly)
     # Every HP port through a register slice at the PS7 (zm_board_mem.hp_slice: its pins are untimed).
     hps = (hp0, hp1, hp2, hp3)
     # HP1's master (the video DMA) throttles RREADY; the others hold it high (hp_slice always_ready).

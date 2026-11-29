@@ -109,8 +109,9 @@ class ZMBlit(LiteXModule):
         self.sync += base.eq(vbase - mm.HW_VIDEO_BASE + skew)
         self.mem = mem = BlitHP(hp, base, enable)
         raddr, rdata, busy, copying = Signal(5), Signal(32), Signal(), Signal()
+        params = {"p_POLY": 1} if kw.get("poly") else {}  # no parameter at all on KESTREL: its .v as before
         self.specials += Instance(
-            "zm_blit", i_clk=ClockSignal("sys"), i_rst=ResetSignal("sys"),
+            "zm_blit", **params, i_clk=ClockSignal("sys"), i_rst=ResetSignal("sys"),
             i_cpu_we=self.tap.we, i_cpu_waddr=self.tap.waddr, i_cpu_be=self.tap.be, i_cpu_wdata=self.tap.wdata,
             i_cpu_raddr=raddr, o_cpu_rdata=rdata, o_busy=busy, o_copying=copying,
             i_q_we=self.tap.q_we, i_q_waddr=self.tap.q_waddr, i_q_be=self.tap.q_be, i_q_wdata=self.tap.q_wdata,
@@ -153,11 +154,12 @@ def _add_sources(platform: Any) -> None:  # Any: an untyped LiteX platform
     platform.add_verilog_include_path(str(RTL))
 
 
-def add_blitter(soc: SoC, platform: object, hp: axi.AXIInterface, break_: str = "") -> None:
-    """The blitter on `hp` (HP2), its window on the bus; the video pipe must exist (its VBASE)."""
+def add_blitter(soc: SoC, platform: object, hp: axi.AXIInterface, break_: str = "", poly: bool = False) -> None:
+    """The blitter on `hp` (HP2), its window on the bus; the video pipe must exist (its VBASE). `poly`: CHISEL's
+    POLY op (zm_blit POLY = 1, PEREGRINE's S2); without it the instance has no parameter at all (KESTREL's as before)."""
     enable = soc.glass.cpu_run if hasattr(soc, "glass") else None
     idle = getattr(soc, "stores_idle", 1)  # zm_board_mem.add_cpu_memory's: the bridge's posted stores
     soc.zm_blit = ZMBlit(platform, soc.cpu.dbus, soc.video.vbase.storage, hp, enable=enable, break_=break_,
-                         stores_idle=idle)  # fmt: skip
+                         stores_idle=idle, poly=poly)  # fmt: skip
     region = SoCRegion(origin=BLIT_WINDOW, size=BLIT_WINDOW_BYTES, cached=False)
     soc.bus.add_slave("zm_blit", soc.zm_blit.bus, region)

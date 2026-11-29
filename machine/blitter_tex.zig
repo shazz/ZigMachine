@@ -10,6 +10,7 @@ const std = @import("std");
 const memmap = @import("sdk/memmap.zig");
 const regs = @import("blitter_regs.zig");
 const px = @import("blitter_px.zig");
+const poly = @import("blitter_poly.zig");
 const Clip = regs.Clip;
 
 // The texture and how a texel is drawn, decoded once an op. Null: refused.
@@ -107,6 +108,39 @@ pub fn doAffine(d: [*]u8, ds: u16, c: Clip, con: u8, con2: u8, cost: *u32) void 
         }
     }
 }
+
+/// POLY (1.21.0): SPAN_COUNT convex polygons at SPAN_BASE, each scan-converted (blitter_poly.zig) into
+/// AFFINE spans of the texel (colour, 0): u0 = colour << 16, v0 = du = dv = 0.
+pub fn doPoly(d: [*]u8, ds: u16, c: Clip, con: u8, con2: u8, cost: *u32) void {
+    const t = Tex.load(con, con2) orelse return;
+    const n: u64 = regs.r16(memmap.BLIT_SPAN_COUNT);
+    const lo: u64 = regs.r32(memmap.BLIT_SPAN_BASE);
+    if (n == 0 or lo % 4 != 0 or !inAux(lo, lo + n * memmap.BLIT_POLY_BYTES)) return;
+    const list: [*]const u8 = @ptrFromInt(@as(usize, @intCast(lo)));
+    for (0..@intCast(n)) |k| {
+        const r = poly.Rec.read(list + k * memmap.BLIT_POLY_BYTES) orelse continue;
+        var sink = PolySink{ .t = t, .d = d, .ds = ds, .c = c, .u = r.colour, .cost = cost, .out = px.Writer.other() };
+        poly.walk(r.xs[0..r.n], r.ys[0..r.n], c.y0, c.y1, c.x1, &sink);
+    }
+}
+
+const PolySink = struct {
+    t: Tex,
+    d: [*]u8,
+    ds: u16,
+    c: Clip,
+    u: u16,
+    cost: *u32,
+    out: px.Writer,
+
+    pub fn span(s: *PolySink, y: i32, x0: i32, x1: i32) void {
+        const drow = @as(usize, @intCast(y)) * s.ds;
+        var x = @max(x0, s.c.x0);
+        while (x < x1) : (x += 1) {
+            if (s.t.put(&s.out, s.d, drow + @as(usize, @intCast(x)), s.u, 0)) s.cost.* += 1;
+        }
+    }
+};
 
 pub fn doMap(d: [*]u8, ds: u16, c: Clip, con: u8, con2: u8, cost: *u32) void {
     const t = Tex.load(con, con2) orelse return;

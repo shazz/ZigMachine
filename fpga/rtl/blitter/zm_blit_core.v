@@ -8,7 +8,7 @@
 `default_nettype none
 `include "memmap.vh"
 
-module zm_blit_core (
+module zm_blit_core #(parameter POLY = 0) (
     input  wire         clk,
     input  wire         rst,
     input  wire         start,
@@ -37,7 +37,8 @@ module zm_blit_core (
     localparam [2:0] IDLE = 0, CHK = 1, RUN = 2, DRAIN = 3, FIN = 4;
     reg [2:0] st;
     reg [7:0] op;
-    reg [5:0] go;           // {MAP, AFFINE, TRIANGLE, LINE, FILL, BLIT}: a one-clock start
+    reg [6:0] go;           // {POLY, MAP, AFFINE, TRIANGLE, LINE, FILL, BLIT}: a one-clock start (POLY: POLY = 1 only)
+    localparam [6:0] GO_MASK = POLY != 0 ? 7'h7F : 7'h3F;   // POLY = 0: no POLY start bit at all (KESTREL as before)
     (* use_dsp = "yes" *) reg [31:0] cost;     // a DSP48 accumulator, not a CARRY4 chain (slices)
     assign busy = st != IDLE;
     assign cyc_we = st == FIN;
@@ -57,11 +58,12 @@ module zm_blit_core (
     // time CHK reads it: zm_blit_q starts an op at least a clock after its last word is in.
     // Without the copies the pixel unit's inputs were 11 to 15 logic levels from the register
     // block, -1.5 ns at 100 MHz on the board (Vivado, 2026-10-10).
-    reg is_blit, is_fill, is_line, is_tri, is_aff, is_tex;
+    reg is_blit, is_fill, is_line, is_tri, is_aff, is_tex, is_pol;
     always @(posedge clk) begin
         is_blit <= op == ZM_BLIT_CMD_BLIT; is_fill <= op == ZM_BLIT_CMD_FILL; is_line <= op == ZM_BLIT_CMD_LINE;
         is_tri <= op == ZM_BLIT_CMD_TRIANGLE;
-        is_aff <= op == ZM_BLIT_CMD_AFFINE; is_tex <= op == ZM_BLIT_CMD_AFFINE || op == ZM_BLIT_CMD_MAP;
+        is_aff <= op == ZM_BLIT_CMD_AFFINE; is_pol <= POLY != 0 && op == ZM_BLIT_CMD_POLY;
+        is_tex <= op == ZM_BLIT_CMD_AFFINE || op == ZM_BLIT_CMD_MAP || POLY != 0 && op == ZM_BLIT_CMD_POLY;
     end
 
     wire signed [17:0] ccx0, ccy0, ccx1, ccy1, ex0, ey0, ex1, ey1;
@@ -70,7 +72,7 @@ module zm_blit_core (
         .clip_w(f_clip_w), .clip_h(f_clip_h), .x0(ccx0), .y0(ccy0), .x1(ccx1), .y1(ccy1));
     always @(posedge clk) {cx0, cy0, cx1, cy1} <= {ccx0, ccy0, ccx1, ccy1};
     wire chk_done, chk_ok, overlap;
-    zm_blit_chk chk (.clk(clk), .go(start), .cmd(f_cmd), .use_a(f_con[0]), .use_b(f_con[1]), .abs_src(abs_src), .desc(f_con[6]),
+    zm_blit_chk #(.POLY(POLY)) chk (.clk(clk), .go(start), .cmd(f_cmd), .use_a(f_con[0]), .use_b(f_con[1]), .abs_src(abs_src), .desc(f_con[6]),
         .mirror(f_con2[3] || f_con2[4]),
         .d_base(f_d_base), .a_base(f_a_base), .b_base(f_b_base), .ds(f_d_stride), .a_stride(f_a_stride),
         .b_stride(f_b_stride), .w(f_w), .h(f_h), .umask(f_umask), .vmask(f_vmask), .nspan(f_span_count),
@@ -102,9 +104,9 @@ module zm_blit_core (
     wire v_x, d_x, aux_valid, aux_ready, aux_rsp, px_rd_valid, px_rd_ready, px_rsp;
     wire [22:0] aux_addr, t_dst, t_baddr;
     wire [31:0] px_rd_addr;
-    zm_blit_tex sx_ (.clk(clk), .rst(rst), .go_aff(go[4]), .go_map(go[5]), .a_lin(a_lin), .a_stride(f_a_stride),
+    zm_blit_tex #(.POLY(POLY)) sx_ (.clk(clk), .rst(rst), .go_aff(go[4]), .go_map(go[5]), .go_poly(go[6]), .a_lin(a_lin), .a_stride(f_a_stride),
         .umask(f_umask), .vmask(f_vmask), .uoff(f_x1), .voff(f_y1), .tclip(f_con2[6]),
-        .list(is_aff ? f_span_base[22:0] : f_b_base[22:0]), .nspan(f_span_count), .ms(f_b_stride),
+        .list(is_aff || is_pol ? f_span_base[22:0] : f_b_base[22:0]), .nspan(f_span_count), .ms(f_b_stride),
         .x0(sx(f_x0)), .y0(sx(f_y0)), .ex0(ex0), .ey0(ey0), .ex1(ex1), .ey1(ey1), .cx0(cx0), .cy0(cy0),
         .cx1(cx1), .cy1(cy1), .dlin(dlin), .ds(f_d_stride), .aux_valid(aux_valid), .aux_ready(aux_ready),
         .aux_addr(aux_addr), .aux_rsp_valid(aux_rsp), .aux_rsp_data(rd_rsp_data), .px_valid(v_x),
@@ -157,7 +159,7 @@ module zm_blit_core (
     // writes before it and C words are not reused (a MAP box, like every other op, never does)
     wire c_dep = !(f_mt[0] == f_mt[1] && f_mt[2] == f_mt[3] && f_mt[4] == f_mt[5] && f_mt[6] == f_mt[7]);
     reg ord_c;
-    always @(posedge clk) ord_c <= is_aff && (c_dep || coll_en);   // the collision reads C too
+    always @(posedge clk) ord_c <= (is_aff || is_pol) && (c_dep || coll_en);   // the collision reads C too
     wire px_idle, wrote;
     zm_blit_px pxu (.clk(clk), .rst(rst), .px_valid(v_r | v_l | v_t | v_x), .px_ready(px_ready),
         .px_dst(is_tex ? t_dst : d_addr), .px_aaddr(aaddr), .px_baddr(is_tex ? t_baddr : baddr), .px_bimm(px_bimm), .px_nop(px_nop), .px_mt(px_mt), .px_key(f_key), .px_flags(px_flags),
@@ -171,16 +173,17 @@ module zm_blit_core (
 
     // {op[2:0], core st, pixel unit idle, rd valid/ready, wr valid/ready, wr_pending, sequencer px_valid}
     assign dbg = {op[2:0], st, px_idle, rd_req_valid, rd_req_ready, wr_req_valid, wr_req_ready, wr_pending, v};
-    wire counts = op == ZM_BLIT_CMD_BLIT || op == ZM_BLIT_CMD_TRIANGLE || op == ZM_BLIT_CMD_AFFINE || op == ZM_BLIT_CMD_MAP;
+    wire counts = op == ZM_BLIT_CMD_BLIT || op == ZM_BLIT_CMD_TRIANGLE || op == ZM_BLIT_CMD_AFFINE || op == ZM_BLIT_CMD_MAP
+        || POLY != 0 && op == ZM_BLIT_CMD_POLY;
     wire [31:0] fill_cost = f_w * f_h;
     always @(posedge clk) begin
-        go <= 6'd0;
+        go <= 7'd0;
         if (rst) st <= IDLE;
         else case (st)
             IDLE: if (start) begin op <= f_cmd; cost <= 32'd0; st <= CHK; end
             CHK: if (chk_done) begin
-                if (chk_ok && (op >= 8'd1 && op <= 8'd4 || op == 8'd6 || op == 8'd7)) begin
-                    go <= 6'd1 << (op >= 8'd6 ? op - 8'd2 : op - 8'd1);   // 5 is the QUEUE's
+                if (chk_ok && (op >= 8'd1 && op <= 8'd4 || op == 8'd6 || op == 8'd7 || POLY != 0 && op == 8'd8)) begin
+                    go <= (7'd1 << (op >= 8'd6 ? op - 8'd2 : op - 8'd1)) & GO_MASK;   // 5 is the QUEUE's
                     if (is_fill) cost <= fill_cost;
                     st <= RUN;
                 end else begin cost <= 32'd0; st <= FIN; end

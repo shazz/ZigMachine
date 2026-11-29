@@ -256,6 +256,21 @@ never wait for the op's writes; a texture over the destination orders the op.
   any outline: `LINE` the edges (`MT_XOR_BC`, one pixel a row) into a plane, then one `BLIT`
   in place (`USEC`, `MT_C`) with `IFE`.
 
+### 4.8 `POLY` (8, HW 1.21.0) — convex polygons scan-converted in CHISEL (PEREGRINE's S2, R85)
+`SPAN_COUNT` polygons of 40 bytes at `SPAN_BASE` (absolute, 4-aligned, the whole list in cart RAM or the ROM
+window, as AFFINE's): byte 0 `n` (3..9; any other count draws nothing), byte 1 the colour, a 0 u16, then nine
+`(x, y)` i16 vertices in Q4 (1/16 px; the first `n` are used). Each convex polygon is scan-converted exactly as
+Kestrel Racing's emitter (`apps/zig/scenes/racer/poly.zig`, `machine/blitter_poly.zig`): row `y` is covered where
+its centre `y + 0.5` falls inside, a span is the pixels whose centre lies in `[left, right)`, each edge is walked
+from its upper end with one exact slope (`@divTrunc`, `<< 4` wrapped, clamped to +-2^26), rows outside the clip's
+`[y0, y1)` and pixels from its right edge on are not made. Each span is then AFFINE's with `u0 = colour << 16`,
+`v0 = du = dv = 0`: the texel `(colour, 0)` of channel A's texture (a 256-texel palette row draws the colours),
+through the minterm, the key, the clip and `CYCLES` as AFFINE. Only in a CHISEL built with `POLY = 1`
+(`zm_blit_tpoly` + `zm_blit_poly` feeding `zm_blit_tex`'s walker; SocParams `chisel_poly`); with `POLY = 0` (KESTREL)
+`COMMAND` 8 is an unknown op and draws nothing, so carts ask capability bit 8 first. Cost (xc7z020, 9 ns, routed):
++926 LUT, +698 FF, +5 DSP over the `POLY = 0` CHISEL; an edge takes 40 clocks (the divide), a span 4 before the
+walker draws it.
+
 ---
 
 ## 5. Minterms (`MINTERM` — the 256 logic functions)

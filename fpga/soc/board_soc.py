@@ -54,6 +54,7 @@ class SocParams:
     vivado_directives: str = "fit_timing"  # the place/route set the board closes timing with
     astro: bool = False  # ASTROLABE's mailbox (soc/zm_astro.py): one RAMB36 + ~164 LUT, glass serves it
     fresco_overlap: int = 0  # FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP): 0 = KESTREL's
+    chisel_poly: bool = False  # CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0, R85 S2): ~+800 LUT, +5 DSP; 0 = KESTREL's
 
     def __post_init__(self) -> None:
         if self.ziggy_reads not in READS:
@@ -88,6 +89,7 @@ class SocParams:
             "vivado_directives": self.vivado_directives,
             "astro": self.astro,
             "fresco_overlap": self.fresco_overlap,
+            "chisel_poly": self.chisel_poly,
         }
 
 
@@ -130,3 +132,13 @@ PEREGRINE_BARD_FPU_SYS111: Final = replace(PEREGRINE_ZIGGY_SYS111, sound_core="V
 # (docs/hardware/boards/PEREGRINE.md "A cheaper FRESCO plane").
 PEREGRINE_FRESCO: Final = replace(KESTREL_V13_ASTRO, fresco_overlap=3)
 PEREGRINE_FRESCO_SYS111: Final = replace(PEREGRINE_SYS111, fresco_overlap=3)
+# R85 improvement 6, phase B (29 Nov): CHISEL with the POLY op (S2: convex polygons scan-converted in the blitter,
+# zm_blit POLY = 1; docs/hardware/studies/PEREGRINE_3D_PHASE_B.md). Not PEREGRINE's default until the board
+# firmware clears capability bit 8 on bitstreams without it (docs/hardware/ABI_RULES.md section 5).
+PEREGRINE_SYS111_POLY: Final = replace(PEREGRINE_SYS111, chisel_poly=True)
+
+# The combined candidates (lead, 29 Nov, for the board test of improvements 3-6 together):
+# 111.1 MHz without f64 (f64 does not close there): improvement 3's ZIGGY + BARD's FPU/D$ + the FRESCO overlap + POLY;
+# 100 MHz with everything (improvement 5's f64 ZIGGY + BARD, FRESCO overlap, POLY).
+PEREGRINE_ALL_SYS111: Final = replace(PEREGRINE_BARD_FPU_SYS111, fresco_overlap=3, chisel_poly=True)
+PEREGRINE_ALL_F64: Final = replace(PEREGRINE_F64, fresco_overlap=3, chisel_poly=True)

@@ -2440,3 +2440,25 @@ own cart images only, ilp32d can be revisited with the tag. VexRiscv's FMA is no
 NaN's sign (measured in f64 by tests/f64/f64.c; FpuCore's code does the same for f32): -ffp-contract=off stays, and
 wasm has no fma. `ziggy_f64` is declared by the system image (cycles/bcaps.c), so a KESTREL-built cart image on a
 ZM_FPU=2 system reads 1 while its own f64 is soft-float: right, only slow (RAYTRACE's key 6 then runs at soft speed).
+
+## 2026-11-29 — CHISEL POLY (HW 1.21.0, COMMAND 8, capability bit 8): convex polygons scan-converted in the blitter
+
+**Status:** accepted on `feat/peregrine-3d` (R85 improvement 6, phase B; board test pending, Matt)
+**Context:** Phase A's board probe (docs/hardware/studies/PEREGRINE_3D_PHASE_A.md) put Kestrel Racing's fill at
+83-95 % CPU edge walk, larger than its transform in every frame, with CHISEL itself waiting only 5-17 %. PEREGRINE
+has the LUTs; KESTREL must not change.
+**Decision:**
+- A new op, not a new unit: POLY reads a list of 40-byte records (n u8 3..9, colour u8, a reserved u16 written 0,
+  nine Q4 i16 vertex pairs) from cart RAM, as AFFINE reads its spans, and drives AFFINE's walker with the texel
+  (colour, 0). The pixel path, minterm, key, clip and CYCLES are AFFINE's, so only the walk is new.
+- The walk is Kestrel Racing's emitter, bit for bit (machine/blitter_poly.zig, zm_blit_poly.v): one exact divide an
+  edge, pixel centres, the wrapped `<< 4` and the +-2^26 clamp. A cart that fills with the emitter today gets the
+  same pixels from POLY; three implementations (cart, machine, RTL) are checked span for span by one oracle.
+- Hardware behind `zm_blit` POLY / SocParams `chisel_poly` (KESTREL's instance gets no parameter); carts ask
+  capability bit 8 and keep the AFFINE path as the fallback. A record count outside 3..9 draws nothing.
+**Alternatives considered:** a textured TRIANGLE in RTL (CHISEL v2's ADR declined it: per-pixel minterm path,
+4.6 clocks a pixel); triangles only (the racer's records are up to 9 vertices after clipping); Gouraud and
+texture in the first record (a second record format later, the reserved u16 marks it).
+**Consequences:** +926 LUT, +698 FF, +5 DSP in CHISEL (5,040 LUT, +0.393 ns routed at 111.1 MHz, OOC). The fill
+becomes CHISEL's pixel rate. The board firmware must clear bit 8 on a CHISEL without POLY before any cart makes it
+its default (ABI_RULES section 5: today every board reports every bit), so the racer's use is opt-in (key `/`).

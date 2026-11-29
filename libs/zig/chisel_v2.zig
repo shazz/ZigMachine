@@ -50,17 +50,17 @@ pub const Draw = struct {
     coll: bool = false,
 };
 
-inline fn reg(base: usize, comptime T: type, off: usize, v: T) void {
+pub inline fn reg(base: usize, comptime T: type, off: usize, v: T) void {
     const p: *volatile T = @ptrFromInt(base + off);
     if (p.* != v) p.* = v;
 }
 
-fn setDest(base: usize, dst: *LogicalFB) void {
+pub fn setDest(base: usize, dst: *LogicalFB) void {
     reg(base, u32, hw.BLIT_D_BASE, @intCast(@intFromPtr(dst.fb) - base));
     reg(base, u16, hw.BLIT_D_STRIDE, dst.stride);
 }
 
-fn setTexture(base: usize, t: Texture, d: Draw) void {
+pub fn setTexture(base: usize, t: Texture, d: Draw) void {
     reg(base, u32, hw.BLIT_A_BASE, @intCast(@intFromPtr(t.pixels.ptr)));
     reg(base, u16, hw.BLIT_A_STRIDE, t.stride);
     reg(base, u16, hw.BLIT_U_MASK, t.umask);
@@ -74,7 +74,7 @@ fn setTexture(base: usize, t: Texture, d: Draw) void {
     reg(base, u8, hw.BLIT_MINTERM, d.mt);
 }
 
-fn fire(base: usize, cmd: u8) void {
+pub fn fire(base: usize, cmd: u8) void {
     reg(base, u8, hw.BLIT_COMMAND, cmd);
     hw.hwBlit();
 }

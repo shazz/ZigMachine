@@ -1,6 +1,7 @@
 // The words zm_blit_tex walks, streamed through the core's aux read port into a 16-word FIFO
 // (LUTRAM), in the order the walker pops them:
 //   AFFINE: the span list, 6 words a span, from `list` (4-aligned: the check refuses others);
+//   POLY:   (HW 1.21.0, POLY = 1 only) the polygon list, 10 words a polygon, as AFFINE's;
 //   MAP:    per row of the clipped box, the words holding its entries, from the row's first
 //           entry (list + (y - Y0) * ms + 2 * (ex0 - X0)) to its last.
 // A read is asked only while its answer has a free FIFO slot (the FIFO's words + the reads in
@@ -12,10 +13,10 @@
 // waits on the FIFO's depth, only on the latency the first word of an op pays either way.
 `default_nettype none
 
-module zm_blit_tfetch (
+module zm_blit_tfetch #(parameter POLY = 0) (
     input  wire               clk,
     input  wire               rst,
-    input  wire               go_aff, go_map,
+    input  wire               go_aff, go_map, go_poly,
     input  wire [22:0]        list,
     input  wire [15:0]        nspan, ms,
     input  wire signed [17:0] x0, y0, ex0, ey0, ex1, ey1,
@@ -35,7 +36,8 @@ module zm_blit_tfetch (
     reg [22:0] rsb, len2;                        // MAP: the row's first entry's byte, 2 * entries a row
     reg [33:0] p;                                // MAP: (ey0 - Y0) * ms
     reg [1:0] pc;
-    wire [17:0] dy0 = ey0 - y0;                  // >= 0 (the box starts at or below Y0); 18 bits, so no sign mixes in
+    wire [17:0] dy0 = ey0 - y0;
+    wire gp = POLY != 0 && go_poly;              // a constant 0 on KESTREL: the netlist as before                  // >= 0 (the box starts at or below Y0); 18 bits, so no sign mixes in
 
     // the FIFO and its credit
     reg [31:0] mem [0:15];
@@ -55,8 +57,9 @@ module zm_blit_tfetch (
             if (q_pop) rp <= rp + 5'd1;
             inflight <= inflight + (take ? 5'd1 : 5'd0) - (rsp_valid ? 5'd1 : 5'd0);
             case (st)
-                IDLE: if (go_aff && nspan != 16'd0) begin
-                    wa <= list[22:2]; wlast <= list[22:2] + {3'd0, nspan, 2'b00} + {4'd0, nspan, 1'b0} - 21'd1;
+                IDLE: if ((go_aff || gp) && nspan != 16'd0) begin
+                    wa <= list[22:2];
+                    wlast <= list[22:2] + (gp ? {2'd0, nspan, 3'b000} : {3'd0, nspan, 2'b00}) + {4'd0, nspan, 1'b0} - 21'd1;
                     rows <= 18'd0; st <= RUN;
                 end else if (go_map && ex1 > ex0 && ey1 > ey0) begin
                     rows <= ey1 - ey0 - 18'sd1; len2 <= {4'd0, ex1 - ex0, 1'b0}; pc <= 2'd0; st <= PROD;

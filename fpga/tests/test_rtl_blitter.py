@@ -25,6 +25,7 @@ from blitter_edges import edge_script
 from blitter_queue import make_queue_script
 from blitter_random import make_script
 from blitter_speed import H, W, speed_script
+from blitter_polyop import make_poly_script
 from blitter_tex import make_tex_script
 from blitter_tri import make_tri_script
 from blitter_trispeed import trispeed_script
@@ -42,6 +43,7 @@ SCRIPTS = {
     "queue1": lambda: make_queue_script(3, 40),
     "tri1": lambda: make_tri_script(5, 3000),
     "trispeed": lambda: trispeed_script()[0],
+    "poly1": lambda: make_poly_script(7, 600),  # POLY (HW 1.21.0): the RTL is built with POLY = 1
 }
 # (name, file, the text, its broken form): each rule of the blitter, broken one at a time.
 MUTANTS = [
@@ -141,7 +143,7 @@ MUTANTS = [
     ("fetch_overruns_its_fifo", "zm_blit_tfetch.v", "st == RUN && used < 5'd16", "st == RUN"),
     ("aux_answer_routed_by_the_newest", "zm_blit_rdmux.v", "assign aux_rsp = rd_rsp_valid && who[rp];",
      "assign aux_rsp = rd_rsp_valid && who[wp - 6'd1];"),
-    ("affine_c_reads_not_ordered", "zm_blit_core.v", "ord_c <= is_aff && (c_dep || coll_en);", "ord_c <= 1'b0;"),
+    ("affine_c_reads_not_ordered", "zm_blit_core.v", "ord_c <= (is_aff || is_pol) && (c_dep || coll_en);", "ord_c <= 1'b0;"),
     ("affine_collision_reads_not_ordered", "zm_blit_core.v", "(c_dep || coll_en)", "(c_dep)"),
     ("tex_texture_extent_unchecked", "zm_blit_chk.v", "!sel ? {4'd0, {1'b0, umask} + 17'd1}", "!sel ? 21'd1"),
     ("span_list_alignment_unchecked", "zm_blit_chk.v", "is_aff ? s_base[1:0] == 2'd0", "is_aff ? 1'b1"),
@@ -162,6 +164,14 @@ MUTANTS = [
     ("collision_c_feeds_the_minterm", "zm_blit_pxq.v", "mt[{h_a[i], bval[i], cen && h_c[i]}]", "mt[{h_a[i], bval[i], h_c[i]}]"),
     ("collision_kept_across_kicks", "zm_blit_regs.v", "if (rst || kick) coll <= 1'b0;", "if (rst) coll <= 1'b0;"),
     ("desc_blit_first_dest_row_is_the_top", "zm_blit_core.v", "is_blit && f_con[6] ? ey1 - 18'sd1 : ", ""),
+    # POLY (HW 1.21.0): the list's size, the record walk, the span's texel and clip, the end of the op
+    ("poly_list_size_as_affine", "zm_blit_chk.v", "is_pl ? {nspan, 5'b00000} + {2'd0, nspan, 3'b000}", "is_pl ? {2'd0, nspan, 3'b000} + {3'd0, nspan, 4'b0000}"),
+    ("poly_fetch_six_words_a_record", "zm_blit_tfetch.v", "(gp ? {2'd0, nspan, 3'b000} : {3'd0, nspan, 2'b00})", "{3'd0, nspan, 2'b00}"),
+    ("poly_bad_count_drawn", "zm_blit_tpoly.v", ".start(st == GO && n >= 4'd3 && n <= 4'd9)", ".start(st == GO)"),
+    ("poly_texel_from_v", "zm_blit_tex.v", "u <= {8'd0, sp_c, 16'd0}; v <= 32'd0;", "u <= 32'd0; v <= {8'd0, sp_c, 16'd0};"),
+    ("poly_right_clip_ignored", "zm_blit_tpoly.v", ".w(cx1[15:0])", ".w(16'sd32767)"),
+    ("poly_ends_after_one_polygon", "zm_blit_tpoly.v", "st <= left == 16'd1 ? FIN : HDR;", "st <= FIN;"),
+    # (the generator's rows [cy0, cy1) only save clocks: the walker skips rows outside the clip as for AFFINE)
 ]
 
 
@@ -169,12 +179,14 @@ def _run(cmd: list[str], cwd: Path = BUILD) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=900, check=False)
 
 
-def build_tb(root: Path = FPGA, out: Path = BUILD) -> Path:
+def build_tb(root: Path = FPGA, out: Path = BUILD, poly: int = 1) -> Path:
     """The testbench over the RTL under `root` (the real tree, or a mutated copy), built in `out`."""
     out.mkdir(parents=True, exist_ok=True)
     reads = " ".join(str(root / "rtl/blitter" / f) for f in RTL)
     incs = f"-I{FPGA / 'gen'} -I{root / 'rtl/blitter'}"
-    script = f"read_verilog {incs} {reads}; hierarchy -top zm_blit; proc; write_cxxrtl {out / 'zm_blit.cc'}"
+    # POLY = 1: PEREGRINE's CHISEL (the POLY op, HW 1.21.0); every other script runs on it unchanged, and
+    # KESTREL's POLY = 0 netlist is the same logic with the POLY paths tied off (a constant 0)
+    script = f"read_verilog {incs} {reads}; chparam -set POLY {poly} zm_blit; hierarchy -top zm_blit; proc; write_cxxrtl {out / 'zm_blit.cc'}"
     assert yowasp_yosys.run_yosys(["-q", "-p", script]) == 0, "yosys failed on zm_blit"
     exe = out / "blitter_tb"
     cmd = [
@@ -227,6 +239,15 @@ def test_the_scripts_exercise_every_op(oracle: dict[str, Path]) -> None:
         assert any(r[2] == "0" for r in rows), f"{name}: no op was refused"
 
 
+def test_the_poly_script_draws_polygons_and_has_some_refused(oracle: dict[str, Path]) -> None:
+    script = [line.split() for line in (BUILD / "poly1.txt").read_text().splitlines() if line.startswith("run")]
+    rows = _trace(oracle["poly1"])
+    polys = [r for (_, c), r in zip(script, rows, strict=True) if c == "8"]
+    assert len(polys) == 300
+    assert sum(int(r[2]) > 0 for r in polys) >= 120, "POLY ops must draw (140 of 300 at seed 7: refused textures, keys, off-plane shapes)"
+    assert any(r[2] == "0" for r in polys), "no POLY op was refused or drew nothing"
+
+
 def test_the_queue_script_runs_lists_that_draw_and_lists_refused(oracle: dict[str, Path]) -> None:
     script = [line.split() for line in (BUILD / "queue1.txt").read_text().splitlines() if line.startswith("run")]
     rows = _trace(oracle["queue1"])
@@ -241,6 +262,19 @@ def test_the_queue_script_runs_lists_that_draw_and_lists_refused(oracle: dict[st
 def test_the_rtl_matches_the_machine(name: str, mode: str, tb: Path, oracle: dict[str, Path]) -> None:
     r = _run([str(tb), f"{name}.txt", str(oracle[name]), mode, "11"])
     print(r.stdout)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.fixture(scope="module")
+def tb_kestrel() -> Path:
+    return build_tb(out=BUILD / "poly0", poly=0)
+
+
+@pytest.mark.parametrize("name", [n for n in SCRIPTS if n != "poly1"])
+def test_the_kestrel_build_without_poly_matches_the_machine(name: str, tb_kestrel: Path, oracle: dict[str, Path]) -> None:
+    """KESTREL's CHISEL (POLY = 0: the POLY paths tied off) on every script that has no POLY op."""
+    tb0 = tb_kestrel
+    r = _run([str(tb0), f"{name}.txt", str(oracle[name]), "fast", "11"])
     assert r.returncode == 0, r.stdout + r.stderr
 
 
@@ -288,9 +322,11 @@ def test_a_broken_rule_is_caught(name: str, file: str, old: str, new: str, oracl
     (work / "rtl/blitter" / file).write_text(text.replace(old, new))
     exe = build_tb(work, work)
     # random first; deep (reads 16-31 clocks late, many in flight) only if random missed it
+    # a POLY rule first on the POLY script (the others never run COMMAND 8): minutes, not an hour
+    order = sorted(SCRIPTS, key=lambda n: n != "poly1") if name.startswith("poly_") else list(SCRIPTS)
     caught = any(
         _run([str(exe), f"{n}.txt", str(oracle[n]), mode, "11"]).returncode != 0
         for mode in ("random", "deep")
-        for n in SCRIPTS
+        for n in order
     )
     assert caught, f"{name} went unnoticed"

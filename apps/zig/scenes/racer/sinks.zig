@@ -25,7 +25,7 @@ pub const palette_row: [256]u8 align(16) = blk: {
     break :blk t;
 };
 
-const TEX = zg.chisel_v2.Texture{ .pixels = &palette_row, .stride = 256, .umask = 255, .vmask = 0 };
+pub const TEX = zg.chisel_v2.Texture{ .pixels = &palette_row, .stride = 256, .umask = 255, .vmask = 0 };
 
 pub const CpuSink = struct {
     base: usize = 0, // the plane's first pixel

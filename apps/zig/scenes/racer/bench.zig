@@ -22,7 +22,7 @@ pub const WINDOW = 32;
 pub const CRC_EVERY = 60;
 
 pub const Counts = struct { tiles: u32 = 0, faces: u32 = 0, verts: u32 = 0, polys: u32 = 0, spans: u32 = 0, pixels: u32 = 0 };
-pub const Knobs = struct { track: []const u8, r: u32, cpu: bool, mul: []const u8 }; // mul: "mulsh", "plain" or "f32"
+pub const Knobs = struct { track: []const u8, r: u32, cpu: bool, mul: []const u8, poly: bool = false }; // mul: "mulsh", "plain" or "f32"
 
 pub const Bench = struct {
     now: *const fn () u32,
@@ -112,7 +112,7 @@ pub const Bench = struct {
     pub fn csv(self: *const Bench, buf: []u8, frame: u32, k: Knobs, c: Counts) []const u8 {
         const s = self.stage_us;
         return std.fmt.bufPrint(buf, "racer,csv,{},{s},{},{s},{s},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}", .{
-            frame,                       k.track,                      k.r,                         if (k.cpu) "cpu" else "affine", k.mul,
+            frame,                       k.track,                      k.r,                         if (k.cpu) "cpu" else if (k.poly) "poly" else "affine", k.mul,
             c.tiles,                     c.faces,                      c.verts,                     c.polys,                        c.spans,
             c.pixels,                    s[0],                         s[1],                        s[2],                           s[3],
             s[4],                        s[5],                         self.avg_us,                 self.min,                       self.max,
@@ -123,7 +123,7 @@ pub const Bench = struct {
     pub fn summary(self: *const Bench, buf: []u8, k: Knobs, crc_xor: u32) []const u8 {
         const avg: u32 = if (self.lap_n == 0) 0 else @intCast(self.lap_sum / self.lap_n);
         return std.fmt.bufPrint(buf, "racer,lap,{},{s} R{} {s} {s},{},{},{x:0>8}", .{
-            self.lap_n, k.track, k.r, if (k.cpu) "cpu" else "affine", k.mul, avg, self.lap_max, crc_xor,
+            self.lap_n, k.track, k.r, if (k.cpu) "cpu" else if (k.poly) "poly" else "affine", k.mul, avg, self.lap_max, crc_xor,
         }) catch "racer,lap,overflow";
     }
 

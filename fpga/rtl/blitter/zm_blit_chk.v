@@ -30,7 +30,7 @@
 `default_nettype none
 `include "memmap.vh"
 
-module zm_blit_chk (
+module zm_blit_chk #(parameter POLY = 0) (
     input  wire               clk,
     input  wire               go,
     input  wire [7:0]         cmd,
@@ -50,7 +50,9 @@ module zm_blit_chk (
     reg [3:0] st;
     reg sel;                                    // the source being checked: 0 A, 1 B
     reg signed [17:0] bx0, by0, bx1, by1;
-    wire is_aff = cmd == ZM_BLIT_CMD_AFFINE, is_map = cmd == ZM_BLIT_CMD_MAP, is_tex = is_aff || is_map;
+    // POLY (HW 1.21.0, POLY = 1 only): its polygon list is checked as AFFINE's span list, 40 bytes a polygon
+    wire is_pl = POLY != 0 && cmd == ZM_BLIT_CMD_POLY;
+    wire is_aff = cmd == ZM_BLIT_CMD_AFFINE || is_pl, is_map = cmd == ZM_BLIT_CMD_MAP, is_tex = is_aff || is_map;
     wire is_rect = cmd == ZM_BLIT_CMD_FILL || cmd == ZM_BLIT_CMD_BLIT || is_map;
     wire is_poly = cmd == ZM_BLIT_CMD_LINE || cmd == ZM_BLIT_CMD_TRIANGLE;
     // the vertex merged at states 2 and 3: v1, then v2 (a LINE has two vertices: v0 again)
@@ -76,7 +78,8 @@ module zm_blit_chk (
     wire s_abs = abs_src || s_aux;
     // the bytes a row: W, the texture's U_MASK+1, MAP's 2W, AFFINE's 24 a span (h = 1)
     wire [20:0] s_w = !is_tex ? {5'd0, w} : !sel ? {4'd0, {1'b0, umask} + 17'd1}
-        : is_map ? {4'd0, w, 1'b0} : {2'd0, nspan, 3'b000} + {3'd0, nspan, 4'b0000};
+        : is_map ? {4'd0, w, 1'b0} : is_pl ? {nspan, 5'b00000} + {2'd0, nspan, 3'b000}
+        : {2'd0, nspan, 3'b000} + {3'd0, nspan, 4'b0000};
     // the walked data's alignment: 4 for a span list, 2 for a map and its stride
     wire s_align = !s_aux || (is_aff ? s_base[1:0] == 2'd0 : !s_base[0] && !b_stride[0]);
     reg [31:0] prod;                            // (h-1) * stride
