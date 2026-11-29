@@ -161,19 +161,21 @@ existing lines: every other core regenerates byte for byte). None costs a cycle:
 EPRF = EPR + all seven: 6,741 LUT (+412), 5,082 FF, 27 BRAM tiles, 13 DSP. Out of context the same netlist moves
 ~0.15 ns from run to run once its limit is a routed family (the last three rows are one such band).
 
-**Cycles** (`tests/f64/bench.c`, rtbench natively; the f32 core is improvement 3's):
+**Cycles** (`tests/f64/bench.c` and rtbench; the f32 core is improvement 3's). The first three rows are ONE
+rv32imf image (`-DBENCH_F32`, `rtbench/run.sh <core> f`) on the three cores; the last three the rv32imfd builds:
 
 | | f32 core | EPR | EPRF |
 |---|---:|---:|---:|
-| f32 add / mul | 9.0 / 10.0 | 9.0 / 10.0 | 9.0 / 10.0 |
-| f32 div / sqrt | 21.0 / 32.0 | 35.9 / 61.9 | **20.9 / 32.0** |
-| f64 add / mul | (soft 143 / 273) | 9.0 / 10.0 | 9.0 / 10.0 |
-| f64 div / sqrt | (soft 558 / libm) | 35.9 / 61.9 | 34.9 / 60.9 |
-| RAYTRACE's tracer, cycles a sample: Q16.16 / f32 / f64 | 19,976 / 6,051 / 220,695 | 19,974 / 8,132 / 8,147 | 19,974 / **6,132** / 8,092 |
+| f32 add / mul (the same image) | 9.0 / 10.0 | 9.0 / 10.0 | 9.0 / 10.0 |
+| f32 div / sqrt (the same image) | 21.0 / 31.9 | 35.9 / 61.9 | **21.0 / 31.9** |
+| RAYTRACE's tracer, the same image: Q16.16 / f32 / soft f64 | 19,976 / 6,051 / 220,695 | 19,976 / 8,095 / 220,695 | 19,976 / **6,095** / 220,711 |
+| f64 add / mul | | 9.0 / 10.0 | 9.0 / 10.0 |
+| f64 div / sqrt | | 35.9 / 61.9 | 34.9 / 60.9 |
+| the tracer built ilp32d: Q16.16 / f32 / f64 | | 19,974 / 8,132 / 8,147 | 19,974 / 6,132 / 8,092 |
 
 The integer path (Q16.16) is unchanged to the cycle: no pipeline stage was added to the CPU. The board's f32
 loss on the f64 bit (RAYTRACE key 2: 7,009 px/s where the f32 core gives ~8,300 at 100 MHz) was the divider and
-the root; EPRF's f32 tracer is within 1.3 % of the f32 core's. f64 itself stays what it was (ilp32f calls, loads
+the root; EPRF's f32 tracer is 0.7 % above the f32 core's on the same image (EPR: +34 %). f64 itself stays what it was (ilp32f calls, loads
 through the stack: "Follow-ups").
 
 **CHORUS** (`--audio-pipe`, zm_audio_soc PIPE = 1, default 0 = KESTREL's): the PCM volume product registered (one
@@ -188,6 +190,10 @@ BRAM): `SndNdD16Dyn8SxFpu`, KESTREL's BARD + the f32 FPU.
 | SndNdD32Dyn8SxFpu | 3,653 | 3,096 | 17.5 | 6 | +0.233 |
 | **SndNdD16Dyn8SxFpu** | 3,665 | 3,096 | 13.5 | 6 | +0.558 |
 | SndNdD16Dyn8SxFpu + `fpupipe` | 3,660 | 3,125 | 13.5 | 6 | +0.371 (no gain: not kept) |
+
+The 16 KiB D$ gives 4 BRAM tiles back and is better out of context, but it shortened no sys path in the SoC:
+BARD's worst family (its fetched word / writeback -> I$ and register file, 74-84 % route) was at +0.238 with the
+32 KiB core (s1) and at +0.193 / +0.232 with the 16 KiB one (s2 / s5).
 
 **The SoC at 111.1 MHz** (FRESCO OVERLAP 3 + CHISEL POLY + CHORUS PIPE in every row; `perf` =
 PerformanceOptimized synthesis, Explore opt, ExtraTimingOpt placer, AggressiveExplore route and phys_opt):
@@ -210,8 +216,19 @@ What this says, plainly:
   and is what held the no-f64 set at +0.039 (s3) and +0.041 (set A). Run to run the same RTL moves ~0.2 ns on
   those families: s5's +0.232 is a result at the bar, not a margin over it. A register in CHISEL's triangle
   step (behind a parameter, with its pixel-exact tests) is the next thing that buys margin for EVERY 111.1 set.
-- `perf` is not what closed it by itself (s3: the f32 set under `perf` is where it was under `fit`); the core's
-  logic families were. `perf` does take the route share of the CPU families down (76-84 % -> 55-78 %).
+- **`perf` against `fit` is not separated by these runs.** The f32 set came in the same under both (s3 +0.039,
+  set A +0.041, each on CHISEL), which suggests the directives are not what closed f64; the control that would settle it (the EPR core
+  under `perf` with PIPE and the 16 KiB BARD) was queued and NOT run (the box's gate lock was held for the
+  rest of the session). Out of context, at the same settings, EPR is -0.315 and EPRF +0.311.
+- **What f64 costs at 111.1** (s5 against s3, the same flow): +2,547 LUT, +9.5 BRAM tiles, +7 DSP, and a sys clock
+  that sits at the bar. What it gives is unchanged from improvement 5: f64 add/mul/div at 9/10/35 cycles where soft
+  float takes 143/273/558, but a cart's f64 still pays the ilp32f calls and the loads through the stack
+  (RAYTRACE key 6 was 4,856 px/s against key 2's 7,009 on the 100 MHz bit); that is cart/ABI work, not timing.
+- **Not tried, and why:** a 32-bit D$ with two-beat f64 loads, and ZIGGY's D$ at 16 KiB 2-way: `dmux` took the
+  64-bit load path out of the list (its first family is at +0.5 out of context), so neither was needed for timing
+  (D16w2 would still return 9 BRAM tiles); VexRiscv plugin options that cost IPC (hazard / bypass / branch
+  stage): no cycle had to be given up; a pblock for ZIGGY: the remaining families are stall chains that cross
+  the core, the caches' BRAM columns and the FPU, which a box does not shorten.
 
 
 Every constraint met in every row (TNS 0, THS 0).
@@ -225,7 +242,10 @@ single_early, div_pre, add_zero put a wrong value in each new register; each fai
 test_blit_dcache (on EPRF) and test_rtl_audio (three PIPE benches, three PIPE mutants) pass with their break
 tests. `dmux` is VexRiscv's own DataCache option: no mutant of ours, the suites above run on it. KESTREL: its
 two cores regenerate byte for byte with the patch in place, and its elaborated release SoC (csr.json, .xdc,
-platform_z7.v apart from LiteX's date and comment order) is unchanged.
+platform_z7.v apart from LiteX's date and comment order) is unchanged. rtl/audio is KESTREL's too: with PIPE = 0
+the new registers have no reader and state 9 does what the default arm did; its 7010 synthesis was not re-run.
+NOT RUN: the board SoC sim of this set (`tools/hp_sim_split.py tutorial --f64`, now EPRF + SndNdD16Dyn8SxFpu +
+PIPE on build/soc_hp_snd_f64f): EPRF and PIPE = 1 are proven in their own testbenches, not yet together in the SoC.
 
 **Board plan (111.1).** Bitstream `zigmachine_s5_all_f64_111_eprf_bardD16fpu_perf.bit`, a system image built
 `make board-split ZM_FPU=2 SND_FPU=1 ZM_AUDIO=snd` for 111.1 MHz. Expect: `ZM F64 1`; bench f32.div / f32.sqrt
