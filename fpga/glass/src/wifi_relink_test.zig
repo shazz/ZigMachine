@@ -58,6 +58,7 @@ test "a failed scan, a good one, then the card's network on wpa.conf / wpa.log, 
     var buf: [256]u8 = undefined;
     const conf = try f.tmp.dir.readFile(io, "run/wpa.conf", &buf);
     try std.testing.expect(std.mem.indexOfScalar(u8, conf, '\r') == null); // CRs dropped, as S99wifi
+    try std.testing.expectEqual(@as(?bool, true), f.marked_stop); // the watchdog skipped its ticks meanwhile
     try std.testing.expect(gone(f, "osd.log")); // the watchdog's again
 }
 

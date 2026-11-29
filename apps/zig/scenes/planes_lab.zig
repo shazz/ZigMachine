@@ -59,10 +59,6 @@ pub const Demo = struct {
         self.apply(self.c);
     }
 
-    pub fn pollCart(self: *Demo) i32 {
-        return if (self.wants_quit) 4 else 0;
-    }
-
     /// Digits 1-7 from the hosts (mode = digit - 1): 1..4 enabled planes.
     pub fn setShadeMode(self: *Demo, mode: u32) void {
         if (mode < cfg.NB_PLANES) self.ask(menu.key(self.c, '1' + mode).?);

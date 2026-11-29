@@ -795,8 +795,8 @@ the join, fixes it (S99wifi's watchdog does the same in `kwifi_link`). The entry
 scan` up to 5 times, 2 s apart, until one succeeds; then it stops `wpa_supplicant`, starts it on the
 card's network (S99wifi's own `/tmp/wifi/wpa.conf` and `wpa.log`, from `KESTREL/wifi.conf`), waits
 for CONNECTED (20 s) and runs `udhcpc -q -n`. The status line says "reconnected: <SSID>" (the link
-cfg80211 reads afterwards), "rejoined; cfg80211 still says not connected", "no scan worked (5
-tries): not rejoined" (nothing was stopped: a join without a good scan is what gave the empty BSSID)
+cfg80211 reads afterwards), "rejoined; still not connected" (cfg80211's link), "no scan worked:
+not rejoined" (5 tries; nothing was stopped: a join without a good scan is what gave the empty BSSID)
 or "no saved network (wifi.conf)". While it runs it keeps `/tmp/wifi/osd.log` fresh, the watchdog's
 "an OSD join under way" rule (its tick skips while osd.log is newer than its last look), and removes
 it at the end: the network is the card's again, the watchdog's to keep up.

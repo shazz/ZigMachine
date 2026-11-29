@@ -14,7 +14,7 @@ const HELP = 11;
 
 const help = [_][]const u8{
     "Look for networks, pick one, type its password: Enter joins. Saved to wifi.conf once it works, as a hashed key.",
-    "Scan until a scan works (5 tries), then join the saved network again. For 'not connected' while the network works.",
+    "Scan until a scan works (5 tries), then rejoin the saved network.",
     "Delete wifi.conf from the card and leave the network: the board boots offline.",
     "Back to the console.",
 };

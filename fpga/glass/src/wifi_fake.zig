@@ -28,6 +28,7 @@ pub const Fake = struct {
     start_busy: u32 = 0, // the next N starts fail (the old one still holds the interface)
     log: []const u8 = CONNECTED,
     dhcp_ok: bool = true,
+    marked_stop: ?bool = null, // run/osd.log existed at the last killall (the watchdog's "OSD job" mark)
 
     /// `tools_in`: "bin", "up" (the RAM copies), or "" (none).
     pub fn init(tools_in: []const u8) !*Fake {
@@ -90,6 +91,7 @@ pub const Fake = struct {
             if (f.start_ok) std.Io.Dir.cwd().writeFile(io, .{ .sub_path = argv[7], .data = f.log }) catch return give(out, false, "");
             return give(out, f.start_ok, "");
         }
+        if (eql(u8, tool, "killall")) f.marked_stop = if (f.tmp.dir.statFile(io, "run/osd.log", .{})) |_| true else |_| false;
         if (eql(u8, tool, "udhcpc") and eql(u8, argv[3], "-q")) {
             if (f.dhcp_ok) f.addr_out = "3: wlan0    inet 192.168.0.16/24 brd 192.168.0.255 scope global wlan0\n";
             return give(out, f.dhcp_ok, "");

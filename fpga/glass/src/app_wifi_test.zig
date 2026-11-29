@@ -178,5 +178,5 @@ test "Force reconnect: the page says what the link reads after it, or why it did
     f.scan_busy = 5;
     key(&a, map.KEY_ENTER);
     settle(&a);
-    try std.testing.expect(has(screen(&a), "no scan worked (5 tries)"));
+    try std.testing.expect(has(screen(&a), "no scan worked: not rejoined"));
 }

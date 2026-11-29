@@ -96,7 +96,7 @@ fn show(app: *App, res: *const job.Result) void {
     if (res.kind == .join) joined(app, res);
     if (res.kind == .reconnect) {
         if (res.connected) |c| return app.menu.setStatus("reconnected: {s}", .{c.slice()});
-        app.menu.setStatus("rejoined; cfg80211 still says not connected", .{});
+        app.menu.setStatus("rejoined; still not connected", .{}); // cfg80211's link: the status row is 32 columns
     }
 }
 
@@ -106,7 +106,7 @@ fn failed(app: *App, res: *const job.Result) void {
         .none => {},
         .no_tools => m.setStatus("Wi-Fi tools not found: {s}", .{if (res.missing) |t| @tagName(t) else "?"}),
         .no_iface => m.setStatus("no Wi-Fi dongle (no wlan0)", .{}),
-        .scan_failed => if (res.kind == .reconnect) m.setStatus("no scan worked (5 tries): not rejoined", .{}) else m.setStatus("scan failed: try again", .{}),
+        .scan_failed => if (res.kind == .reconnect) m.setStatus("no scan worked: not rejoined", .{}) else m.setStatus("scan failed: try again", .{}),
         .bad_pass => m.setStatus("password: 8 to 63 characters", .{}),
         .conf_write => m.setStatus("cannot write /tmp/wifi", .{}),
         .supplicant => m.setStatus("wpa_supplicant did not start", .{}),

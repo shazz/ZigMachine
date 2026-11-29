@@ -107,10 +107,8 @@ export fn kosPostFrames(asked: u32) u32 {
     return if (vars.boot_kind == BOOT_WARM) 0 else asked;
 }
 
-/// Stage 4: the POST screen on plane 0, for `frames` frames (bits 0-15; 0 = POST_FRAMES). The host
-/// shows plane 0 only, and stops early when a key is held or the POST is switched off. Bits 16-31:
-/// the CPU clock the host measured, MHz x 10, for the banner (banner.zig: the board firmware passes
-/// it, the browser and the native host 0). The same u32 as before: the system table stays 1.29.
+/// Stage 4: the POST on plane 0 for `frames` frames (bits 0-15; 0 = POST_FRAMES; the host stops early on
+/// a held key). Bits 16-31: the host's measured clock, MHz x 10, for the banner (banner.zig; 0: none).
 export fn kosPostStart(arg: u32) void {
     post.init();
     const frames = banner.frames(arg);
@@ -170,8 +168,7 @@ fn renderTos() void {
     post.text("                                ", L.bar_x, L.top + L.pitch, WHITE, BLACK); // 32 cells, TOS 4's bar
 }
 
-/// The version line where it always sat: "KOS 1.0 - SYS 1.29" (+ " - 111.1 MHZ" with a clock), cut to
-/// the columns right of `x` (the POST's text wraps past the edge).
+/// The version line where it always sat (banner.zig), cut to the columns right of `x`.
 fn drawBanner(name: []const u8, x: u16, y: u16) void {
     var buf: [banner.MAX]u8 = undefined;
     const cols = (hw.WIDTH - @as(usize, x)) / 8;
