@@ -2,7 +2,8 @@
 # vivado_ooc.sh TOP OUTDIR "DEFINES" FILE... : one block's size with Vivado, out of context (no pins,
 # no bitstream), the figure the SoC budget is kept in (docs/hardware/FPGA_SOUND_CPU.md). Paths may be relative.
 # PERIOD=<ns> (env) constrains the clock port CLOCK (env, default sys_clk) and reports WNS: a synthesis
-# estimate with no routing delay, unless IMPL=1, which also places and routes.
+# estimate with no routing delay, unless IMPL=1, which also places and routes (TIMING_DIRECTIVES=1: the release's
+# fit_timing place / phys_opt / route directives, soc/zm_z7.py).
 # FLATTEN=none keeps every module's logic in it (an honest per-module bill, a little larger in total).
 # GENERIC="NAME=VALUE ..." sets the top's parameters (e.g. GENERIC="POLY=1" for zm_blit's POLY op).
 # HIER=1 also writes OUTDIR/hier.rpt, the utilisation by submodule (where the LUTs go).
@@ -29,7 +30,11 @@ files=(); for f in "$@"; do files+=("$(realpath "$f")"); done; set -- "${files[@
     echo "synth_design -top $top -part ${ZM_PART:-xc7z010clg400-1} -mode out_of_context -include_dirs {$fpga/gen} $vdefs${FLATTEN:+ -flatten_hierarchy $FLATTEN}$(for g in ${GENERIC:-}; do printf ' -generic %s' "$g"; done)"
     if [ -n "${PERIOD:-}" ]; then
         echo "create_clock -period $PERIOD -name ${CLOCK:-sys_clk} [get_ports ${CLOCK:-sys_clk}]"
-        if [ -n "${IMPL:-}" ]; then echo "opt_design"; echo "place_design"; echo "route_design"; fi
+        if [ -n "${IMPL:-}" ] && [ -n "${TIMING_DIRECTIVES:-}" ]; then # the release's fit_timing place/route set (soc/zm_z7.py)
+            echo "opt_design -directive ExploreArea"; echo "place_design -directive ExtraTimingOpt"
+            echo "phys_opt_design -directive AggressiveExplore"; echo "route_design -directive AggressiveExplore"
+            echo "phys_opt_design -directive AggressiveExplore"
+        elif [ -n "${IMPL:-}" ]; then echo "opt_design"; echo "place_design"; echo "route_design"; fi
     fi
     echo "report_utilization -file {$out/util.rpt}" # after routing with IMPL=1: what the block really takes
     if [ -n "${HIER:-}" ]; then echo "report_utilization -hierarchical -hierarchical_depth 4 -file {$out/hier.rpt}"; fi

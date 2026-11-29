@@ -225,6 +225,34 @@ through one (the band cores' binning, Aura's VU parts).
   list-free (written after the last fill's sync); the cart's fallback serves at that same point.
 - **BRAM**: see section 8.
 
+### The block, built (soc/zm_vu.py, zm_vu_regs.py; `--vu1`, SocParams.vu1, preset PEREGRINE_SYS111_VU)
+
+- KESTREL's release SoC is unchanged: its generated .xdc, Vivado script and build script are byte for byte the same with
+  and without this code, its .v differs only by the date and LiteX's hierarchy-comment order. PEREGRINE with `--blit
+  --chisel-poly --vu1` elaborates; CHISEL then reaches HP2 through `axi.AXIArbiter([CHISEL, VU], HP2)`.
+- Proofs: tests/test_vu_soc.py (Migen: the map, the fault, the kick, DONE after the stores; two mutants caught),
+  test_vu_frame.py's server-loop case (the program the cart's disk ships, `apps/zig/racer_vu_serve.zig`: kicked through
+  VU_REGS, it answers the race frame as the cart did; its footprint in cart RAM is ~108 KB, stack after .bss).
+- **VuMap is registered**: combinational, its compares and add were 21 logic levels between the core's bus and the
+  bridge (-1.915 ns at 9 ns, routed OOC). Registered, a beat costs one more clock: the DXBAY job +7 % (1.158 -> 1.243 M,
+  vu_tb ZM_TB_BEAT=1).
+- **OOC timing at 9 ns** (`tools/vu_ooc.py`: the VU block + the HP2 arbiter, xc7z020, placed and routed):
+
+| core | LUT | FF | BRAM | DSP | WNS | DXBAY job (beat + 1) | worst path |
+|---|---|---|---|---|---|---|---|
+| VuD16Dyn8SxZmxT (chosen), map combinational | 2,952 | 2,159 | 12 | 4 | -1.915 | 1.158 M | the map into the bridge |
+| VuD16Dyn8SxZmxT, map registered | 2,966 | 2,294 | 12 | 4 | -0.056 | 1.243 M | in the core: PC -> regfile address |
+| **the same, with the release's fit_timing directives** (TIMING_DIRECTIVES=1) | **2,923** | **2,311** | **12** | **4** | **+0.216** | **1.243 M** | timing-clean, above the +0.2 ns margin |
+| + relaxpc | 2,942 | 2,315 | 12 | 4 | -0.219 | 1.257 M | in the core: RS2 compare -> regfile |
+| + regfile and history in LUTRAM | 3,330 | 2,398 | 10 | 4 | -0.252 | 1.243 M | in the core |
+| static predictor (VuD16SxZmxT) | | | | | -0.013 | 1.323 M (+6.5 %) | in the core: execute -> fetch PC |
+
+  With Vivado's default directives what is left is VexRiscv's own execute-to-fetch paths; with the directives the board's
+  release builds with (place ExtraTimingOpt, phys_opt and route AggressiveExplore: soc/zm_z7.py fit_timing) the block
+  closes at 111.1 MHz with +0.216 ns, the chosen core and the dynamic predictor kept. Run to run the OOC moves by ~0.1-0.2
+  ns, and inside the full SoC (~90 % LUT with every improvement) it can close lower: the static predictor is the
+  fallback (+6.5 % cycles).
+
 ## 8. Next stage: R103's band cores (Matt 29 Nov)
 
 The pipeline after the VU is an army of 8-12 BARD-class band cores, each owning a 320 x 25 band (colour + z, 16 + 16 KB
