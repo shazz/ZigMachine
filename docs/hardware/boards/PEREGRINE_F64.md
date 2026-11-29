@@ -252,6 +252,47 @@ PIPE on build/soc_hp_snd_f64f): EPRF and PIPE = 1 are proven in their own testbe
 ~21 / 32 cycles (36 / 62 on the 100 MHz f64 bit), f64.div ~35; RAYTRACE key 2 back to the f32 core's cycles a
 pixel (~9,200 px/s at 111.1, as set A), key 6 ~11 % above set B's 4,856 px/s from the clock alone; BARD % as bit A.
 
+### CHISEL TRI_PRE: the triangle walker's step registered (29 Nov, later the same day)
+
+What held every 111.1 set was TRIANGLE's edge walk: hidden rows != 0 -> the walker's `sa` -> its operand mux ->
+the 18-bit add -> `carry` -> zm_blit_tri's state machine (st3/t -> y, 13 levels). `zm_blit TRI_PRE = 1`
+(`--chisel-tri-pre`, SocParams.chisel_tri_pre, default 0 = KESTREL's): zm_blit_twalk registers "the next sb
+moves x", a function of e, dy and the sign, loaded each clock from their NEXT values (e cleared, moved or held,
+each on its own adder beside e's), and zm_blit_tri keeps "t != 0" in a register beside t. The carry is the same
+on every clock for any inputs, so a triangle takes **the same clocks** as well as the same pixels: the speed
+script and 3,000 random triangles are clock for clock equal to TRI_PRE = 0 (tests/test_rtl_blitter.py), every
+script is pixel-exact on a TRI_PRE build, three mutants fail, and the TRIANGLE and POLY tests and mutants pass
+unchanged (POLY has its own walker, zm_blit_tpoly: TRI_PRE does not reach it). +104 LUT.
+CHISEL (POLY = 1) out of context at 9 ns: the st3 families were its first three (+0.393 .. +0.515); with TRI_PRE
+none is under +1.2, and its limit is POLY's own setup (g_poly.tp/g py -> ax/bx, 13-14 levels, +0.28 .. +0.55).
+
+The SoC at 111.1 MHz with it (FRESCO OVERLAP 3 + POLY + PIPE + TRI_PRE, BARD SndNdD16Dyn8SxFpu, `perf`; every
+constraint met in every row). Each set was built TWICE from the same logic: the second build's only difference
+is the names of the HP ports' signals (soc/zm_z7.py BoardOpts, below), which is a different placement:
+
+| build | ZIGGY | sys WNS | comp WNS | sys limited by |
+|---|---|---:|---:|---|
+| s6: PEREGRINE_ALL_SYS111_PERF | improvement 3 (f32) | **+0.354** | +0.658 | CHORUS's PCM wrap (c -> mem_addr, 12 levels), then the stall chains (+0.45) |
+| s8: the same, rebuilt | improvement 3 (f32) | +0.127 | +0.427 | CHISEL's pixel queue -> its RAM (72 % route), ZIGGY's D$ -> register file (79 % route) |
+| s7: PEREGRINE_ALL_F64_SYS111 | EPRF (f64) | **+0.387** | +0.401 | CHORUS's PCM wrap (12 levels), BARD (+0.41), POLY's setup (+0.47, 15 levels) |
+| s9: the same, rebuilt | EPRF (f64) | +0.190 | +0.529 | BARD's and ZIGGY's writeback stall -> the I$'s BRAM enables (77-78 % route), FpuCore's divider -> shift count (+0.196, 11 levels) |
+
+- **The triangle walker is out of the list** in all four (it was the worst sys path of set A, of s3, and second in
+  s1): the no-f64 set moved from +0.039 / +0.041 to +0.354 / +0.127, the f64 set from +0.222 / +0.175 / +0.232 to
+  +0.387 / +0.190.
+- **The bar is still not held on every placement.** The same logic lands 0.2 ns apart (s6/s8, s7/s9). What is
+  left at the bottom is route: the two CPUs' writeback-stall chains into the I$'s RAM enables and the register
+  file, and CHISEL's pixel queue into its RAM. The logic families behind them: POLY's setup (zm_blit_tpoly's g:
+  py/qy -> ax/bx, 13-15 levels), CHORUS's PCM wrap (channel RAM -> loop compare -> subtract -> address, 12
+  levels), FpuCore's divider -> roundpipe's shift count (11 levels).
+- A build that lands under +0.2 is a placement to redo (another directive, or the seed of a renamed signal),
+  not a design miss; the board candidates are s7 (f64) and s6 (no f64).
+
+**soc/zm_z7.py BoardOpts.** Two more parameters on `_board_soc` renamed every HP signal in KESTREL's elaborated
+platform_z7.v: migen names a signal from the store that binds it, and a local slot past 15 is stored by another
+opcode. The PEREGRINE options now travel in one argument (the slot `chisel_poly` had), and KESTREL's release
+elaborates as on main again. s6 and s7 were built before that fix (commit "CHISEL TRI_PRE"), s8 and s9 after it.
+
 ## BARD with the f32 FPU and a 32 KB D$ (5b)
 
 `SndNdD32Dyn8SxFpu` (vexgen `snd,nodiv,dynpred,h8,shex,fpu`, D$ 32 KiB 2-way): out of context +1,932 LUT, +5.5 tiles,
@@ -288,6 +329,6 @@ is the measurement (board plan step 4).
 
 - A typed f64 load/store path in zm_variant.h (today two lw through the stack, ~19 cycles a wasm f64 load).
 - f32 div/sqrt: FpuCore's iterative units are sized for 53 bits; a separate 24-bit unit would win back f32.div 21.
-- 111.1 MHz: done for f64 (section "111.1 MHz"). Margin for every 111.1 set: a register in CHISEL's triangle step
-  (zm_blit_tri -> zm_blit_twalk's carry -> the FSM), then BARD's and ZIGGY's fetched word -> register file.
+- 111.1 MHz: done for f64, and CHISEL's triangle step is registered (TRI_PRE). Next, in order: POLY's setup
+  (zm_blit_tpoly g), CHORUS's PCM wrap, FpuCore's divider -> shift count; the stall chains are route.
 - The rest of ABI_RULES §5 (the board declares astro, chisel_v2, ziggy_fpu ... from the bitstream).

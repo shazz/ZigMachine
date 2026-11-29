@@ -331,11 +331,12 @@ def test_the_registered_triangle_step_costs_no_clock(oracle: dict[str, Path], tb
         assert clocks[0] == clocks[1] and len(clocks[0]) >= 5, name
 
 
-# TRI_PRE = 1's registers: the step that forgets e moved, the step that keeps the old edge's sign when the
-# walker is loaded, the hidden-rows flag that never falls.
+# TRI_PRE = 1's registers: the step that forgets e moved (an edge going right, one going left), the hidden-rows
+# flag that never falls. (The sign and dy taken at `ini` are for any caller: zm_blit_tri loads a cleared walker,
+# whose step is 0 for either sign, so no script can tell a mutant of that mux.)
 PRE_MUTANTS = [
     ("pre_step_ignores_the_move", "zm_blit_twalk.v", "mv ? !ge_mv[17] : !ge_hold[17]", "!ge_hold[17]"),
-    ("pre_step_keeps_the_old_sign", "zm_blit_twalk.v", "(ini ? kdx[16] : neg) ? lt_n : ge_n", "neg ? lt_n : ge_n"),
+    ("pre_step_left_ignores_the_move", "zm_blit_twalk.v", "mv ? eadd[17] : e[17]", "e[17]"),
     ("pre_hidden_rows_never_end", "zm_blit_tri.v", "t_nz <= t != 16'd1;", "t_nz <= 1'b1;"),
 ]
 
