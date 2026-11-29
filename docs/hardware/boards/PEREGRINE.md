@@ -4,7 +4,8 @@ PEREGRINE is the ZigMachine on the **same MicroPhase Z7-Lite PCB** as KESTREL, w
 instead of the XC7Z010. Everything not listed here is KESTREL's: the cart ABI (`docs/hardware/ABI_RULES.md`,
 one for both boards), the SD card layout, glass, the kernel and rootfs, the SoC's RTL. The board directory
 `fpga/boards/microphase_z7_7020/README.md` has the build commands, the boot-chain evidence and the day-1
-checklist; `PEREGRINE_IDEAS.md` (here) is what the extra fabric might go to (R84, R85).
+checklist; `PEREGRINE_IDEAS.md` (here) is what the extra fabric might go to (R84, R85). What Matt measured on the
+board (BARD per format, RAYTRACE, the racer's POLY) is in `PEREGRINE_BOARD_RESULTS.md`.
 
 ## The chip
 

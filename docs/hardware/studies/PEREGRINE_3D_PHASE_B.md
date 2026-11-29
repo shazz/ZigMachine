@@ -43,7 +43,7 @@ texture as per-span `u0, v0`) need no CPU edge walk.
   WNS +0.542**; POLY = 1 **5,040 LUT / 3,583 FF / 0.5 BRAM / 29 DSP, WNS +0.393** (the worst path is TRIANGLE's,
   not POLY's): **+926 LUT, +698 FF, +5 DSP** for the op.
 - **Software**: the machine draws POLY (`machine/blitter_poly.zig`, the emitter's walk, checked span for span
-  against `poly.zig` by `tests/polyspan_ref`), `zg.chisel_poly.fill()`, and the racer's key `/` (polysink.zig: the
+  against `poly.zig` by `tests/polyspan_ref`), `zg.chisel_poly.fill()`, and the racer's key `P`, Shift+P (first `/`, which a French AZERTY keyboard never sent through glass; polysink.zig: the
   kept polygons as records, shadows and smoke still through the AffineSink after a flush and a sync).
 - **Proof**: `racer_poly.mjs` (in the racer gate): POLY = the CPU fill byte for byte at the 16 poses (and their
   pins) and in a race frame with the pack, capabilities off falls back to AFFINE; `test_rtl_blitter.py` with a
@@ -61,6 +61,25 @@ texture as per-span `u0, v0`) need no CPU edge walk.
   every board reports every bit), so a KESTREL card would think it has POLY and draw nothing; and POLY cannot hand
   back the span and pixel counts the bench's CSV reports. Both are one line each once `fpga/cycles/bcaps.c`
   (feat/peregrine-f64) clears bit 8 on a CHISEL without POLY.
-- **Next**: the board (Matt): a `PEREGRINE_SYS111_POLY` bitstream, the racer with `/` on the city and a race, F
+- **Next**: the board (Matt): a `PEREGRINE_SYS111_POLY` bitstream, the racer with `P` (then `/`) on the city and a race, F
   against AFFINE; then Gouraud (`du` over a ramp) and affine texture in the record (a 2nd record format), the
   z-buffer and texture pages (PEREGRINE_3D_PHASE_A.md section 4).
+
+## 3. On the board, 29 Nov
+
+PEREGRINE combined bit A (111.1 MHz, bitstream md5 `2ed2f3a7`), RACER POLY 32X on DXBAY, the same paused frame,
+read off the racer's OSD (hud.zig, units of 100 us: F fill, C collect, A the cars and smoke pushed, frame the sum):
+
+| | AFF (CPU fill) | POL |
+|---|---|---|
+| F | 103 | 49 (−52 %) |
+| C / A | 131 / 92 | 131 / 92 |
+| frame | 353 | 299 (−15 %) |
+| fps | 25.9 | 30.1 |
+
+- A lighter part of the track: 35 → 42 fps (+20 %).
+- The pictures are identical (AFF and POL; in the browser `racer_poly.mjs` pins them equal byte for byte).
+- **Conclusion**: with POLY the frame is now ~75 % geometry (C + A), so the next 3D lever is transform / collect:
+  S1 (a ZM-X dot3), then the VUs (PEREGRINE_3D_UNIT.md), not more fill.
+- The POLY key moved from `/` to `P` (Shift+P) the same day: glass maps the US-QWERTY key positions, so on Matt's
+  French AZERTY keyboard `/` never reached the cart.
