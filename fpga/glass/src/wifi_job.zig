@@ -1,4 +1,4 @@
-// What the Wi-Fi page asks for, done: read the state, scan, join, forget. Runs on its own thread
+// What the Wi-Fi page asks for, done: read the state, scan, join, forget, force a reconnect. Runs on its own thread
 // (wifi_worker.zig): a scan takes seconds and a join up to JOIN_S, and glass's loop serves the
 // cart and the OSD meanwhile. Every command goes through `Env.runner` (an argv, never a shell),
 // so wifi_job_test.zig plays the board's tools from canned output.
@@ -32,8 +32,8 @@ pub const Env = struct {
     join_s: u32 = 20,
 };
 
-pub const Kind = enum { status, scan, join, forget };
-pub const Fail = enum { none, no_tools, no_iface, scan_failed, bad_pass, conf_write, supplicant, wrong_key, not_found, timeout, no_address };
+pub const Kind = enum { status, scan, join, forget, reconnect };
+pub const Fail = enum { none, no_tools, no_iface, scan_failed, bad_pass, conf_write, supplicant, wrong_key, not_found, timeout, no_address, no_saved };
 
 pub const Request = struct {
     kind: Kind,
@@ -107,6 +107,7 @@ pub fn perform(env: *const Env, req: *Request, res: *Result, scratch: []u8) void
         .status => {},
         .scan => scan(&c, res),
         .join => @import("wifi_join.zig").join(&c, req, res),
+        .reconnect => @import("wifi_relink.zig").reconnect(&c, res), // FORCE RECONNECT: scan until one works, rejoin the card's
         .forget => {
             _ = c.run(.stop);
             _ = c.run(.flush);

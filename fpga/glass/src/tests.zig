@@ -65,6 +65,7 @@ test {
     _ = @import("wifi_parse_test.zig");
     _ = @import("wifi_job_test.zig");
     _ = @import("wifi_join_test.zig");
+    _ = @import("wifi_relink_test.zig");
     _ = @import("app_wifi_test.zig");
     _ = @import("page_wifi_test.zig");
     _ = @import("shot_png_test.zig");

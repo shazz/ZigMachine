@@ -39,6 +39,8 @@ test "home: Up/Down pick an item, Enter does it, Esc/Left/Backspace leave" {
     s.cursor = 0;
     try std.testing.expectEqual(pw.Key.none, s.key(map.KEY_ARROW_UP));
     _ = s.key(map.KEY_ARROW_DOWN);
+    try std.testing.expectEqual(pw.Key.reconnect, s.key(' ')); // FORCE RECONNECT, under Scan
+    _ = s.key(map.KEY_ARROW_DOWN);
     try std.testing.expectEqual(pw.Key.forget, s.key(' '));
     for (0..5) |_| _ = s.key(map.KEY_ARROW_DOWN);
     try std.testing.expectEqual(pw.Key.back, s.key(map.KEY_ENTER)); // the last item: Back

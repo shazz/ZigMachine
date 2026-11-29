@@ -130,6 +130,7 @@ pub const Menu = struct {
             .scan => .{ .wifi = .scan },
             .join => .{ .wifi = .join },
             .forget => .{ .wifi = .forget },
+            .reconnect => .{ .wifi = .reconnect },
         };
     }
 

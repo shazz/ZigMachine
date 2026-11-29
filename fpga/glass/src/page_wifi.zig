@@ -2,10 +2,10 @@
 // Pure state and keys, as page_console.zig; page_wifi_draw.zig draws it, app_wifi.zig runs the
 // jobs and fills `info` / `nets` from their results. Four screens:
 //
-//   home      the state (network, address, the card's saved one), then Scan, Forget, Back
+//   home      the state (network, address, the card's saved one), then Scan, Force reconnect, Forget, Back
 //   list      the networks a scan saw, strongest first: '*' secured, signal bars, the SSID
 //   password  the key typed on the keyboard, shown as '*' only; Enter joins
-//   busy      a job runs (a scan, a join: up to 20 s); Esc leaves, the job goes on
+//   busy      a job runs (a scan, a join: up to 20 s, a reconnect: up to ~40 s); Esc leaves, the job goes on
 const std = @import("std");
 const map = @import("map.zig");
 const osd = @import("osd.zig");
@@ -15,10 +15,10 @@ const job = @import("wifi_job.zig");
 const cmd = @import("wifi_cmd.zig");
 
 pub const Screen = enum { home, list, password, busy };
-pub const Item = enum { scan, forget, back };
+pub const Item = enum { scan, reconnect, forget, back };
 pub const ITEMS = std.enums.values(Item);
 /// What a key asks app_wifi.zig to do (menu.Action.wifi), or `back` to the console page.
-pub const Key = enum { none, back, scan, join, forget };
+pub const Key = enum { none, back, scan, join, forget, reconnect };
 /// The job menu.Action.wifi starts.
 pub const Cmd = job.Kind;
 pub const SHOWN = osd.ROWS - 2; // list rows 1..14
@@ -68,6 +68,7 @@ pub const State = struct {
             map.KEY_ESCAPE, map.KEY_BACKSPACE, map.KEY_ARROW_LEFT => return .back,
             map.KEY_ENTER, ' ' => return switch (ITEMS[self.cursor]) {
                 .scan => .scan,
+                .reconnect => .reconnect,
                 .forget => .forget,
                 .back => .back,
             },

@@ -33,19 +33,21 @@ fn attempt(c: *Ctx, req: *job.Request, res: *job.Result) job.Fail {
         c.env.nap(1000);
         if (!c.run(.start).ok) return .supplicant;
     }
-    const how = wait(c);
+    const how = wait(c, "osd.log", false);
     if (how != .none) return how;
     if (!c.run(.dhcp).ok) return .no_address;
     return .none;
 }
 
-/// Polls our log until it says connected or wrong key, or the time is up.
-fn wait(c: *Ctx) job.Fail {
+/// Polls wpa_supplicant's `log` until it says connected or wrong key, or the time is up; `mark`:
+/// touch osd.log at each look, so S99wifi's watchdog leaves the link alone meanwhile (wifi_relink.zig).
+pub fn wait(c: *Ctx, log: []const u8, mark: bool) job.Fail {
     var last: wp.Outcome = .pending;
     var waited: u32 = 0;
     while (waited < c.env.join_s * 1000) : (waited += POLL_MS) {
         c.env.nap(POLL_MS);
-        last = wp.outcome(readRun(c, "osd.log"));
+        if (mark) busyMark(c);
+        last = wp.outcome(readRun(c, log));
         switch (last) {
             .connected => return .none,
             .wrong_key => return .wrong_key,
@@ -57,23 +59,37 @@ fn wait(c: *Ctx) job.Fail {
 
 /// What S99wifi does at boot, from the card's wifi.conf (its CRs dropped); none there: stay off.
 fn rejoinSaved(c: *Ctx) void {
+    if (!writeSaved(c)) return;
+    if (c.runWith(.start, "wpa.conf", "wpa.log").ok) _ = c.run(.dhcp_bg);
+}
+
+/// The card's wifi.conf, its CRs dropped, as S99wifi's run_dir/wpa.conf (0600); false: no file
+/// on the card (or /tmp/wifi not writable).
+pub fn writeSaved(c: *Ctx) bool {
     var path: [std.fs.max_path_bytes]u8 = undefined;
-    const p = std.fmt.bufPrint(&path, "{s}/{s}", .{ c.env.card_dir, wc.FILE }) catch return;
+    const p = std.fmt.bufPrint(&path, "{s}/{s}", .{ c.env.card_dir, wc.FILE }) catch return false;
     var buf: [wc.MAX_BYTES]u8 = undefined;
-    const text = std.Io.Dir.cwd().readFile(c.env.io, p, &buf) catch return;
+    const text = std.Io.Dir.cwd().readFile(c.env.io, p, &buf) catch return false;
+    defer std.crypto.secureZero(u8, &buf);
     var clean: [wc.MAX_BYTES]u8 = undefined;
+    defer std.crypto.secureZero(u8, &clean);
     var n: usize = 0;
     for (text) |ch| if (ch != '\r') {
         clean[n] = ch;
         n += 1;
     };
-    writeRun(c, "wpa.conf", clean[0..n]) catch return;
-    std.crypto.secureZero(u8, &clean);
-    if (c.runWith(.start, "wpa.conf", "wpa.log").ok) _ = c.run(.dhcp_bg);
+    writeRun(c, "wpa.conf", clean[0..n]) catch return false;
+    return true;
+}
+
+/// S99wifi's watchdog skips a tick while osd.log is newer than its last look ("an OSD join under
+/// way"): a job that owns the link keeps it fresh.
+pub fn busyMark(c: *Ctx) void {
+    writeRun(c, "osd.log", "glass: OSD Wi-Fi job under way\n") catch {};
 }
 
 /// A file in run_dir (made 0700, as S99wifi makes it), written 0600: it holds a key.
-fn writeRun(c: *Ctx, name: []const u8, data: []const u8) !void {
+pub fn writeRun(c: *Ctx, name: []const u8, data: []const u8) !void {
     const io = c.env.io;
     std.Io.Dir.cwd().createDir(io, c.env.run_dir, .fromMode(0o700)) catch |err| switch (err) {
         error.PathAlreadyExists => {},
@@ -85,7 +101,7 @@ fn writeRun(c: *Ctx, name: []const u8, data: []const u8) !void {
     try d.writeFile(io, .{ .sub_path = name, .data = data, .flags = .{ .permissions = .fromMode(0o600) } });
 }
 
-fn deleteRun(c: *Ctx, name: []const u8) void {
+pub fn deleteRun(c: *Ctx, name: []const u8) void {
     var d = std.Io.Dir.cwd().openDir(c.env.io, c.env.run_dir, .{}) catch return;
     defer d.close(c.env.io);
     d.deleteFile(c.env.io, name) catch {};

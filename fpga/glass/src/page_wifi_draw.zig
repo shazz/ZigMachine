@@ -8,12 +8,13 @@ const wp = @import("wifi_parse.zig");
 const pw = @import("page_wifi.zig");
 
 const W = osd.BODY_W;
-const ITEM_ROW = 7;
+const ITEM_ROW = 6; // four items, 6..9, under "Saved" (row 5)
 const RULE = 10;
 const HELP = 11;
 
 const help = [_][]const u8{
     "Look for networks, pick one, type its password: Enter joins. Saved to wifi.conf once it works, as a hashed key.",
+    "Scan until a scan works (5 tries), then join the saved network again. For 'not connected' while the network works.",
     "Delete wifi.conf from the card and leave the network: the board boots offline.",
     "Back to the console.",
 };
@@ -64,6 +65,7 @@ fn home(s: *const pw.State, o: *osd.Osd) void {
     for (pw.ITEMS, 0..) |item, k| {
         const t = switch (item) {
             .scan => " Scan networks...",
+            .reconnect => " Force reconnect",
             .forget => " Forget saved network",
             .back => " Back",
         };
@@ -124,6 +126,11 @@ fn busy(s: *const pw.State, o: *osd.Osd) void {
         .status => row(o, 3, "{c} Reading the state", .{spin}),
         .scan => row(o, 3, "{c} Scanning", .{spin}),
         .forget => row(o, 3, "{c} Forgetting", .{spin}),
+        .reconnect => {
+            row(o, 3, "{c} Reconnecting", .{spin});
+            row(o, 4, "  scan (5 tries), then join", .{});
+            row(o, 6, "up to ~40 s, then DHCP", .{});
+        },
         .join => {
             row(o, 3, "{c} Joining", .{spin});
             if (s.picked()) |net| row(o, 4, "  {s}", .{fit(&name, net.ssid.slice(), W - 2)});

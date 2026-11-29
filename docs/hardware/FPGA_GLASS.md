@@ -775,6 +775,7 @@ no serial console (Matt, 2026-11-13). Four screens:
   Address 192.168.0.16
   Saved   Metaverse                     the network the card's KESTREL/wifi.conf names
   Scan networks...                      Up/Down select, Enter does it
+  Force reconnect                       scan until one works, rejoin the saved network
   Forget saved network                  wifi.conf deleted, wpa_supplicant stopped
   Back
 ```
@@ -786,6 +787,19 @@ no serial console (Matt, 2026-11-13). Four screens:
   Backspace deletes, Enter joins (8..63 characters, WPA2's rule), Esc wipes it.
 - **busy**: a job runs on its own thread (`wifi_worker.zig`); the cart and the OSD keep going.
   Esc leaves the page and the job goes on; its result shows on the status line.
+
+**Force reconnect** (`wifi_relink.zig`, R95, 29 Nov): on PEREGRINE a join can complete with BSSID
+00:00:00:00:00:00 when wpa_supplicant's own scans fail (`CTRL-EVENT-SCAN-FAILED ret=-52`); cfg80211
+then says "Not connected." while DHCP and traffic work. One `iw dev wlan0 scan` that SUCCEEDS, then
+the join, fixes it (S99wifi's watchdog does the same in `kwifi_link`). The entry runs `iw dev wlan0
+scan` up to 5 times, 2 s apart, until one succeeds; then it stops `wpa_supplicant`, starts it on the
+card's network (S99wifi's own `/tmp/wifi/wpa.conf` and `wpa.log`, from `KESTREL/wifi.conf`), waits
+for CONNECTED (20 s) and runs `udhcpc -q -n`. The status line says "reconnected: <SSID>" (the link
+cfg80211 reads afterwards), "rejoined; cfg80211 still says not connected", "no scan worked (5
+tries): not rejoined" (nothing was stopped: a join without a good scan is what gave the empty BSSID)
+or "no saved network (wifi.conf)". While it runs it keeps `/tmp/wifi/osd.log` fresh, the watchdog's
+"an OSD join under way" rule (its tick skips while osd.log is newer than its last look), and removes
+it at the end: the network is the card's again, the watchdog's to keep up.
 
 A join (`wifi_join.zig`) hashes the password into the WPA2 PSK in glass (PBKDF2-HMAC-SHA1,
 wpa_passphrase's), zeroes it, stops the running `wpa_supplicant` (S99wifi's), starts its own on

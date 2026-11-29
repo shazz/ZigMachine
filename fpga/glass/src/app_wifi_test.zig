@@ -127,6 +127,7 @@ test "a read-only card: joined but not saved, and Forget says it could not" {
     key(&a, map.KEY_ENTER);
     settle(&a);
     try std.testing.expect(has(screen(&a), "joined; not saved: card read-on"));
+    key(&a, map.KEY_ARROW_DOWN); // Force reconnect
     key(&a, map.KEY_ARROW_DOWN); // Forget saved network
     key(&a, map.KEY_ENTER);
     try std.testing.expect(has(screen(&a), "not forgotten: card read-only") and !a.wifi.busy());
@@ -143,6 +144,7 @@ test "Forget removes wifi.conf and leaves the network; no tools or no dongle is 
     openPage(&a, f);
     try std.testing.expect(has(screen(&a), "Saved   Home Net"));
     key(&a, map.KEY_ARROW_DOWN);
+    key(&a, map.KEY_ARROW_DOWN); // Forget, under Force reconnect
     key(&a, map.KEY_ENTER);
     settle(&a);
     var buf: [512]u8 = undefined;
@@ -156,4 +158,25 @@ test "Forget removes wifi.conf and leaves the network; no tools or no dongle is 
     key(&a, map.KEY_ENTER); // Wi-Fi... again
     settle(&a);
     try std.testing.expect(has(screen(&a), "Wi-Fi tools not found: iw"));
+}
+
+test "Force reconnect: the page says what the link reads after it, or why it did not rejoin" {
+    const r = try Rig.init();
+    defer r.deinit();
+    const f = try Fake.init("bin");
+    defer f.deinit();
+    try r.tmp.dir.writeFile(io, .{ .sub_path = wc.FILE, .data = "network={\n\tssid=\"Home Net\"\n\tpsk=00\n}\n" });
+    var a = try r.app();
+    defer a.deinit();
+    openPage(&a, f);
+    try f.tmp.dir.writeFile(io, .{ .sub_path = "card/wifi.conf", .data = "network={\n\tssid=\"Home Net\"\n\tpsk=00\n}\n" }); // the job's card (the fake's env)
+    f.link_out = "Connected to 11:22:33:44:55:77 (on wlan0)\n\tSSID: Home Net\n";
+    key(&a, map.KEY_ARROW_DOWN); // Force reconnect
+    key(&a, map.KEY_ENTER);
+    settle(&a);
+    try std.testing.expect(has(screen(&a), "reconnected: Home Net"));
+    f.scan_busy = 5;
+    key(&a, map.KEY_ENTER);
+    settle(&a);
+    try std.testing.expect(has(screen(&a), "no scan worked (5 tries)"));
 }

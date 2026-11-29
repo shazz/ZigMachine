@@ -51,7 +51,7 @@ pub fn act(app: *App, what: pw.Cmd) void {
     defer std.crypto.secureZero(u8, &req.pass);
     switch (what) {
         .status => page.info.saved = loadSaved(app),
-        .scan => {},
+        .scan, .reconnect => {},
         .forget => if (!forgetSaved(app)) return,
         .join => {
             const net = page.picked() orelse return;
@@ -94,6 +94,10 @@ fn show(app: *App, res: *const job.Result) void {
     if (was_busy) page.screen = if (res.fail == .wrong_key) .password else .home;
     if (res.fail != .none) return failed(app, res);
     if (res.kind == .join) joined(app, res);
+    if (res.kind == .reconnect) {
+        if (res.connected) |c| return app.menu.setStatus("reconnected: {s}", .{c.slice()});
+        app.menu.setStatus("rejoined; cfg80211 still says not connected", .{});
+    }
 }
 
 fn failed(app: *App, res: *const job.Result) void {
@@ -102,7 +106,7 @@ fn failed(app: *App, res: *const job.Result) void {
         .none => {},
         .no_tools => m.setStatus("Wi-Fi tools not found: {s}", .{if (res.missing) |t| @tagName(t) else "?"}),
         .no_iface => m.setStatus("no Wi-Fi dongle (no wlan0)", .{}),
-        .scan_failed => m.setStatus("scan failed: try again", .{}),
+        .scan_failed => if (res.kind == .reconnect) m.setStatus("no scan worked (5 tries): not rejoined", .{}) else m.setStatus("scan failed: try again", .{}),
         .bad_pass => m.setStatus("password: 8 to 63 characters", .{}),
         .conf_write => m.setStatus("cannot write /tmp/wifi", .{}),
         .supplicant => m.setStatus("wpa_supplicant did not start", .{}),
@@ -110,6 +114,7 @@ fn failed(app: *App, res: *const job.Result) void {
         .not_found => m.setStatus("network not found", .{}),
         .timeout => m.setStatus("no answer: timed out", .{}),
         .no_address => m.setStatus("joined, no address (DHCP)", .{}),
+        .no_saved => m.setStatus("no saved network (wifi.conf)", .{}),
     }
     std.log.warn("wifi {t}: {t}", .{ res.kind, res.fail });
 }
