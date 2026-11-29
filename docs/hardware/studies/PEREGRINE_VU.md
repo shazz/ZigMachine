@@ -194,8 +194,9 @@ file). Moved to LUTRAM, OOC routed at 9 ns, I$ / D$ 16 KB:
 | + the four tag RAMs | **8** | 3,356 (+946) | -0.109 ns |
 
 So the VU can be 10 tiles for ~400 LUT if the SoC run closes it (-0.045 is within run-to-run noise here), 8 for ~950
-LUT and a stage of timing work. The same trade applies to every BARD-class band core. Not applied yet (a vexgen patch:
-each memory's ram_style), chosen at the SoC's timing.
+LUT and a stage of timing work. The same trade applies to every BARD-class band core. **Matt, 29 Nov: the VU stays at
+12 tiles as built; the LUTRAM patch (history + register file, -2 tiles) is an option, decided later together with the
+band cores** (a vexgen patch: each memory's ram_style).
 
 **No scratchpad.** The data cannot live in one: the track, the vertex cache and the records are cart memory hundreds of
 KB wide. Its only use was the stack (high-water mark 4,060 bytes on every frame), and the stack in cached DDR measured
@@ -208,10 +209,17 @@ through one (the band cores' binning, Aura's VU parts).
 - **Bus: HP2, shared with CHISEL** (the lead), behind a posted-store buffer (soc/zm_hp_posted.py, 8 deep: blocking stores
   cost +80 %, section 2). One port also orders the VU's list writes before CHISEL's reads of it. ACP is a later option
   once its write visibility to HP0 and HP2 readers is verified.
-- **Map** (the VU's D-bus): [0, 32 MiB) = the cart's memory at the cart's own offsets (a base register adds the cart's
-  DDR base), so the racer's pointers inside Frame / Track / the car model are valid unchanged; 0x40000000 = its program
-  image in DDR (~69 KB, behind the I$, its stack at the top); no scratchpad (section 6); 0x9F000000 = its registers
-  (doorbell, the job's address, list-free, status, cycles). The bus is fenced to the cart window and its own image.
+- **The program ships on the cart's disk** (Matt, 29 Nov: per cart, like a PS2 game's own VU microcode; not on the
+  card like BARD's snd.bin). The cart reads it from its disk into its own memory at start (4 KiB aligned) and the
+  firmware points the VU at it (PROG, PSIZE); the capability bit says a VU exists, the layout + source hash in every
+  job refuses a program from another tree (err 2: the cart serves its jobs itself).
+- **Map** (the VU's D-bus, soc/zm_vu.py VuMap): [0, LIN) = the cart's linear memory at the cart's own offsets (VBASE
+  less HW_VIDEO_BASE is its bus base), so the racer's pointers inside Frame / Track / the car model are valid unchanged;
+  [0x40000000, + PSIZE) = its program window, the cart's memory at PROG (image + bss + stack); no scratchpad (section 6);
+  0x9F000000 = its registers
+  (soc/zm_vu_regs.py: CTRL, PROG, PSIZE, LIN, JOB = the kick, HEAD, DONE, FREE, CYCLES, FAULT, ID). Anything outside
+  the two windows faults: answered, nothing written, FAULT latches the address and the VU is held in reset. The fence is
+  the cart's linear memory, never the 32 MiB window (BARD's image sits at +14 MiB).
 - **Coherence**: the VU's D$ is write-through; it drops it when a job starts; its stores are posted, so `done` is written
   after a fence. ZIGGY drops its D$ when it sees `done` (as BARD jobs do). The VU's list phase waits for ZIGGY's
   list-free (written after the last fill's sync); the cart's fallback serves at that same point.
@@ -230,10 +238,23 @@ feeds them: transform / clip / sort, then bin per band.
   free. A per-band index list is the alternative (each core reads only its records, ~1.3 indices a record written).
 - **Binning cost on the VU** (measured, warm): race +23 k cycles (317 records), cockpit +15 k, grid +16 k, city +54 k
   (766): **~70 cycles a record, ~3.5 % of the job**.
-- **BRAM**: phase A counted ~75 RAMB36 free once improvements 3-5 land (section 4 there); the old plan's 32-tile global
-  z-buffer simply leaves that budget unallocated. VU1 is 12 tiles (measured) and a band core ~8: **8 cores = 76 tiles,
-  the whole budget**, nothing left for CHISEL's 18.5-tile texture page; 12 cores (108) do not fit. To make room: the VU's
-  8 KB I$ (-2 tiles, +10-15 % VU cycles), band memories a tile smaller (16-bit colour + 8-bit z), or fewer, taller bands.
+- **BRAM: tight** (Matt, 29 Nov). Phase A counted ~75 RAMB36 free once improvements 3-5 land; the old plan's 32-tile
+  global z-buffer leaves that budget unallocated. VU1 12 tiles + 8 band cores x ~8 (colour + z only) = **~76: the whole
+  budget, before each band core's own I$ and D$** (a BARD-class core with this VU's caches is itself 12 tiles), and
+  nothing left for CHISEL's 18.5-tile texture page. Lean band-core options, inputs for R103's design:
+
+  | option | saves a core (tiles) | cost |
+  |---|---|---|
+  | a tiny I$ (4 KB, one tile) or a program in its band BRAM's spare | ~3-4 | a fill loop must fit: no cars' code on a band core |
+  | no D$: its data is the band (colour + z) and the record list it streams; uncached loads of the list | ~4 (8 RAMB18 + tags) | each record read at DDR latency unless prefetched (a small FIFO of records, LUTRAM) |
+  | the tags, branch history and register file in LUTRAM (measured on the VU: -2 / -4 tiles) | ~2-4 | ~+400 / +950 LUT a core, the timing |
+  | the dynamic predictor off (its 256 x 56 history) | ~0.5-1 | a few % on branchy fill loops |
+  | fewer, taller bands (6 x 34 rows, 4 x 50) | 2-4 cores' worth | a band's colour + z memory grows with its rows |
+  | 16-bit colour + 8-bit z (24 bits a pixel instead of 32) | ~2 per core | z precision (the racer has none; Aura's parts sort) |
+  | colour only, z in the VU's sort (painter's order, as the racer) | ~4 per core | no per-pixel z |
+
+  With a 4 KB I$, no D$ and LUTRAM tags a band core is its band memory (~8) + ~1: 8 cores ~72 + the VU 12 = ~84 tiles,
+  still over ~75 by the texture page's margin: 6 taller bands or 24-bit pixels are the likely fit.
 
 ## 9. Prediction (DXBAY POL race at 111.1 MHz) [e]
 

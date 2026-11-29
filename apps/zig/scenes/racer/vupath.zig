@@ -59,6 +59,20 @@ fn carve() void {
     zg.Console.log("racer,vu,list,{}", .{cap});
 }
 
+/// Wait for the job in flight and forget the last answer: before anything rewrites what a job reads or writes (a menu
+/// frame's own use of the frame, a track or car load, the path turned off). The next VU frame draws the sky only.
+/// Without a VU the job was served in its frame: nothing is in flight (the harness's held job is served here).
+pub fn drain() void {
+    if (pending) serve(job);
+    drawn = null;
+}
+
+/// Key F8: the path on or off, drained either way.
+pub fn toggle() void {
+    drain();
+    on = !on;
+}
+
 /// The path may run: chosen, eligible this frame, and its RAM carved (on the first use; no room = the CPU path).
 pub fn ready(d: anytype) bool {
     if (!on or @import("fx.zig").use_f32 or @import("oracle.zig").all_tiles) return false;
@@ -69,7 +83,7 @@ pub fn ready(d: anytype) bool {
 
 fn build(d: anytype, j: *vujob.Job, v: *const cam.View, yaw: u32) void {
     j.* = .{ .layout = vujob.layoutHash(), .frame = addr(&d.f), .track = addr(d.cur()), .r = d.r, .decals = @intFromBool(d.decals),
-        .ring = @import("frame.zig").ring, .yaw = yaw, .list = addr(list.ptr), .breaks = addr(breaks.ptr), .cap = @intCast(list.len), .bcap = BREAKS };
+        .ring = @import("frame.zig").ring, .yaw = yaw, .list = addr(list.ptr), .breaks = addr(breaks.ptr), .cap = @intCast(list.len), .bcap = BREAKS, .track_gen = @import("tilecull.zig").generation };
     @memcpy(j.view[0..@sizeOf(cam.View)], std.mem.asBytes(v));
     const cars = d.pose == null and d.game.mode != .off and !@import("hide.zig").on(@import("hide.zig").CARS);
     if (cars) {

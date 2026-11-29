@@ -38,13 +38,13 @@ pub const Poly = extern struct { n: u8, colour: u8, pad: u16 = 0, v: [types.MAXV
 
 /// The module globals the geometry reads, copied from the cart into the Job and from the Job into the VU's own.
 const GLOBALS = .{
-    &clip.near,              &clip.break_canonical,               &clip.break_drop,
-    &project.shade,          &project.headroom,                   &@import("pvs.zig").break_thin,
-    &hide.mask,              &@import("carcull.zig").break_cull,  &@import("tilecull.zig").break_cull,
+    &clip.near,                        &clip.break_canonical,              &clip.break_drop,
+    &project.shade,                    &project.headroom,                  &@import("pvs.zig").break_thin,
+    &hide.mask,                        &@import("carcull.zig").break_cull, &@import("tilecull.zig").break_cull,
     &@import("under.zig").break_under, &@import("ground.zig").break_decks, &@import("wheelspin.zig").break_still,
-    &carlod.far_level,       &carlod.still_far,                   &carlod.no_far_shadow,
-    &haze.active,            &haze.lut,                           &haze.band_of,
-    &smoke.hidden,           &carmodel.active,                    &carview.posed_vs,
+    &carlod.far_level,                 &carlod.still_far,                  &carlod.no_far_shadow,
+    &haze.active,                      &haze.lut,                          &haze.band_of,
+    &smoke.hidden,                     &carmodel.active,                   &carview.posed_vs,
     &carview.posed_fs,
 };
 
@@ -80,6 +80,7 @@ pub const Job = extern struct {
     n: u32 = 0, // records written
     nbreaks: u32 = 0,
     yaw: u32 = 0, // the camera's, for the sky drawn with this list
+    track_gen: u32 = 0, // tilecull.generation: a track loaded into the same buffer (the VU forgets its spheres)
     bands: u32 = 0, // *[cap]u16 or 0: each record's band mask (bit b: it covers a row of rows [b * band_rows, +band_rows))
     band_rows: u32 = 25, // R103's band cores: 8 bands of 320 x 25 (16 bits: up to 16 bands)
     stats: [8]u32 = @splat(0), // the frame's types.Stats
@@ -90,16 +91,7 @@ pub const Job = extern struct {
     knobs: [KNOB_BYTES]u8 align(4) = undefined,
 };
 
-/// Sizes and field offsets of every struct both compilations share: equal hashes = the same layout.
-pub fn layoutHash() u32 {
-    @setEvalBranchQuota(20000);
-    var h = std.hash.Fnv1a_32.init();
-    inline for (.{ Job, frame.Frame, trk.Track, trk.Face, xf.Entry, xf.Cache, types.Rec, types.Stats, cam.View, carview.Snap, carmodel.Set, smoke.Smoke, Poly }) |T| {
-        h.update(std.mem.asBytes(&@as(u32, @sizeOf(T))));
-        inline for (std.meta.fields(T)) |f| h.update(std.mem.asBytes(&@as(u32, @offsetOf(T, f.name))));
-    }
-    return h.final();
-}
+pub const layoutHash = @import("vulayout.zig").hash;
 
 /// The globals into the job (the cart, at post time).
 pub fn capture(j: *Job) void {
@@ -125,6 +117,8 @@ fn apply(j: *const Job) void {
     }
 }
 
+var seen_gen: u32 = 0;
+
 fn ptr(comptime T: type, a: u32) T {
     return @ptrFromInt(a);
 }
@@ -138,6 +132,10 @@ pub fn geometry(j: *Job) bool {
     if (j.magic != MAGIC) return fail(j, 1);
     if (j.layout != layoutHash()) return fail(j, 2);
     apply(j);
+    if (j.track_gen != seen_gen) { // the server's own sphere table (the VU's) is stale: a track was loaded
+        @import("tilecull.zig").forget();
+        seen_gen = j.track_gen;
+    }
     const f = ptr(*frame.Frame, j.frame);
     const t = ptr(*const trk.Track, j.track);
     const v = viewOf(j);
@@ -193,4 +191,3 @@ pub fn emit(j: *Job) void {
     j.n = n;
     j.nbreaks = nb;
 }
-

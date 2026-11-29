@@ -55,6 +55,7 @@ class SocParams:
     astro: bool = False  # ASTROLABE's mailbox (soc/zm_astro.py): one RAMB36 + ~164 LUT, glass serves it
     fresco_overlap: int = 0  # FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP): 0 = KESTREL's
     chisel_poly: bool = False  # CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0, R85 S2): ~+800 LUT, +5 DSP; 0 = KESTREL's
+    vu1: bool = False  # VU1, the geometry core on HP2 beside CHISEL (soc/zm_vu.py, R85 phase C): 12 BRAM tiles; 0 = KESTREL's
 
     def __post_init__(self) -> None:
         if self.ziggy_reads not in READS:
@@ -90,6 +91,7 @@ class SocParams:
             "astro": self.astro,
             "fresco_overlap": self.fresco_overlap,
             "chisel_poly": self.chisel_poly,
+            "vu1": self.vu1,
         }
 
 
@@ -136,6 +138,8 @@ PEREGRINE_FRESCO_SYS111: Final = replace(PEREGRINE_SYS111, fresco_overlap=3)
 # zm_blit POLY = 1; docs/hardware/studies/PEREGRINE_3D_PHASE_B.md). Not PEREGRINE's default until the board
 # firmware clears capability bit 8 on bitstreams without it (docs/hardware/ABI_RULES.md section 5).
 PEREGRINE_SYS111_POLY: Final = replace(PEREGRINE_SYS111, chisel_poly=True)
+# R85 improvement 6 phase C (29 Nov): VU1 beside CHISEL POLY (docs/hardware/studies/PEREGRINE_VU.md). Not a default yet.
+PEREGRINE_SYS111_VU: Final = replace(PEREGRINE_SYS111_POLY, vu1=True)
 
 # The combined candidates (lead, 29 Nov, for the board test of improvements 3-6 together):
 # 111.1 MHz without f64 (f64 does not close there): improvement 3's ZIGGY + BARD's FPU/D$ + the FRESCO overlap + POLY;

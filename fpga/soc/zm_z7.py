@@ -26,7 +26,7 @@ from litex.soc.cores.clock import S7PLL
 from litex.soc.integration.builder import Builder
 from migen import ClockDomain, Module
 
-from soc import boards, openxc7, zm_board_mem, zm_clock, zm_timing
+from soc import boards, openxc7, zm_board_mem, zm_clock, zm_timing, zm_vu
 from soc.zigmachine_soc import PIX_CLK, ZigMachineSoC
 from soc.zm_blit_soc import add_blitter
 from soc.zm_hp import CPU_BASE, hp_interface
@@ -113,6 +113,7 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
         getattr(args, "ziggy_reads", zm_board_mem.READS),
         getattr(args, "fresco_overlap", 0),
         getattr(args, "chisel_poly", False),
+        getattr(args, "vu1", False),
     )
     if getattr(args, "astro", False):  # ASTROLABE's mailbox (SPIKE, docs/hardware/studies/ARM_FPU_COPROC.md)
         if args.no_glass:
@@ -154,6 +155,7 @@ def _board_soc(
     reads: str = zm_board_mem.READS,
     fresco_overlap: int = 0,
     chisel_poly: bool = False,
+    vu1: bool = False,
 ) -> ZigMachineSoC:
     """With the glass: the cart CPU's RAM and the video DMA in PS DDR over HP0/HP1, the CPU
     reset into it (soc/zm_board_mem.py), with `blit` the blitter on HP2 (soc/zm_blit_soc.py),
@@ -177,7 +179,14 @@ def _board_soc(
     # ZIGGY's stores posted (soc/zm_io_fence.py), 0 = blocking; refills bypass them (soc/zm_hp_bypass.py)
     zm_board_mem.add_cpu_memory(soc, hp0, posted, read_bypass=read_bypass, reads=reads)
     hp2 = hp_interface() if blit else None
-    if hp2 is not None:
+    if vu1 and hp2 is None:
+        raise SystemExit("zm_z7: --vu1 needs --blit (VU1 shares HP2 with CHISEL)")
+    if hp2 is not None and vu1:  # R85 phase C: CHISEL and VU1 behind one arbiter on HP2 (soc/zm_vu.py)
+        blit_axi = hp_interface()
+        add_blitter(soc, platform, blit_axi, poly=chisel_poly)
+        zm_vu.add_vu(soc, platform)
+        zm_vu.share_hp2(soc, blit_axi, hp2)
+    elif hp2 is not None:
         add_blitter(soc, platform, hp2, poly=chisel_poly)
     # Every HP port through a register slice at the PS7 (zm_board_mem.hp_slice: its pins are untimed).
     hps = (hp0, hp1, hp2, hp3)

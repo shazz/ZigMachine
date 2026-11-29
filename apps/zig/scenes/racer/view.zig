@@ -27,7 +27,10 @@ pub fn pose(d: anytype) cam.Pose {
 pub fn render(d: anytype, zigos: *zg.ZigOS) void {
     d.bench.frameStart();
     const fb = present.flip(d, zigos);
-    if (front.menu(d)) return frontdraw.menuFrame(d, zigos, fb); // the select, the options, the results: no 3D under them
+    if (front.menu(d)) { // the select, the options, the results: no 3D under them (the course and car selects draw with d.f)
+        vupath.drain();
+        return frontdraw.menuFrame(d, zigos, fb);
+    }
     const t = d.cur();
     const p = pose(d);
     clip.near = if (d.pose != null) clip.NEAR else if (d.game.mode != .off) d.game.near() else d.drive.near();
