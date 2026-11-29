@@ -240,3 +240,9 @@ KESTREL identity (`prototypes/peregrine_day1/ziggy/kestrel_identity/`): its rele
 before and after this branch differ only in LiteX's sha/date lines, the hierarchy comment's order (which varies run to
 run) and the out path; `csr.json` and the `.xdc` are byte-identical, and its core regenerates byte for byte from the
 changed Scala (bar the git-hash comment).
+
+## f64 on ZIGGY and BARD's FPU (R85 improvement 5, 28 Nov)
+
+Branch `feat/peregrine-f64`: ZIGGY with RV32D (vexgen `double`, a 64-bit D$ behind a 32-bit Wishbone), the
+`ziggy_f64` capability bit, RAYTRACE's key 6, BARD with the f32 FPU and a 32 KB D$. The cores, cycles, ABI,
+Vivado table and board plan: docs/hardware/boards/PEREGRINE_F64.md.
