@@ -126,6 +126,25 @@ cores instead of a custom chip:
   the band write-back (64 KB 8-bit / 128 KB TC a frame: small) and for textures, load balance (a busy band: steal work
   or finer bands). Yardsticks: Kestrel Racing and Aura for Laura (each part's README).
 
+### Lessons from the Dreamcast's PowerVR2 (tile-based deferred rendering), for the band cores
+
+From Rodrigo Copetti's Dreamcast write-up (copetti.org, "Graphics": Holly, the Tile Accelerator, the ISP and TSP), the
+ideas that transfer to PEREGRINE's band cores (Matt, 29 Nov: "kind of funny to create a mix of the DC and PS2 pipelines":
+PS2-style programmable VUs for geometry, a Dreamcast-style deferred raster in bands, FRESCO's ST/Amiga planes on top):
+
+1. **Depth first, shade later.** The ISP resolved depth/stencil per tile before any shading; the TSP textured only the
+   visible pixels. A band core does a z pass over its polygons in BRAM, then shades/textures only the winners: overdraw
+   costs no texture fetch (Aura's hexagon tunnel overdraws 15-20 screens).
+2. **Translucency sorted per band.** The hardware sorted translucent primitives itself ("order-independent"); a band is
+   small, so sorting its translucent polygons in BRAM is cheap and carts need no global sort.
+3. **Compressed textures (VQ).** A codebook + one index per 2x2 block, decoded in hardware at no cost: ~8:1, so a 64 KB
+   texture page in BRAM holds what would take ~512 KB raw. The direct answer to the band cores' BRAM squeeze.
+4. **Binning granularity.** The Tile Accelerator binned per 32x32 tile and dropped clipped geometry; align our bands
+   with the VU's bin size (its per-record band mask costs ~3.5 % of the job, measured on the VU).
+
+Budget caveat (VU agent, 29 Nov): VU 12 tiles + 8 band cores x ~8 (colour + z only) is the whole ~75 free, before each
+core's own I$: band cores must be lean (tiny I$, no D$, LUTRAM tags) or fewer/taller bands; VQ textures matter.
+
 ## The yardstick
 
 Kestrel Racing's per-stage counters (transform / sort / fill; R82). The oval no longer separates the scenarios:
