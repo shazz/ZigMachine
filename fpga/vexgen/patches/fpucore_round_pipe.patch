@@ -1,0 +1,60 @@
+# ZigMachine patch on the pinned VexRiscv (fpga/third_party/VexRiscv), applied by vexgen/gen.sh to its copy
+# in build/vexgen_src/: FpuParameter.roundPipe (default false: every existing core is the same netlist, byte
+# for byte; the edits sit on existing lines so no Spinal line-number name moves). R85 improvement 5,
+# PEREGRINE's RV32D core: roundFront's subnormal shift count a register early (FpuCore.roundDiscard).
+diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
+--- a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
++++ b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
+@@ -1529,7 +1529,7 @@
+     if(p.withAdd) (inputs += add.result.output)
+     if(p.withMul) (inputs += mul.result.output)
+     if(p.withShortPipMisc) (inputs += shortPip.output.pipelined(m2s = true))
+-    val arbitrated = StreamArbiterFactory.lowerFirst.noLock.on(inputs).toFlow
++    val arbitrated = StreamArbiterFactory.lowerFirst.noLock.on(inputs).toFlow; val discardPre = p.roundPipe generate RegNext(roundDiscard(arbitrated.payload))
+   }
+ 
+   class RoundFront extends MergeInput{
+@@ -1550,7 +1550,7 @@
+     var discardCount = (expSubnormal ? expDif | U(0))
+     if (p.withDouble) when(input.format === FpuFormat.FLOAT) {
+       discardCount \= discardCount + 29
+-    }
++    }; if (p.roundPipe) discardCount \= merge.discardPre
+     val discardCountTrunk = discardCount.resize(log2Up(p.internalMantissaSize) bits)
+     val exactMask = (List(True) ++ (0 until p.internalMantissaSize + 1).map(_ < discardCountTrunk)).asBits.asUInt
+     val roundAdjusted = (True ## (manAggregate >> 1)) (discardCountTrunk) ## ((manAggregate & exactMask) =/= 0)
+@@ -1719,6 +1719,22 @@
+       assert(!(port.data.value.exponent === port.data.value.exponent.maxValue && !port.data.value.special), "Special violation")
+     }
+   }
++
++  // ZigMachine (fpga/vexgen/patches/fpucore_round_pipe.patch) roundPipe: roundFront's subnormal shift count,
++  // computed from the merged value before roundFront's input register (merge.discardPre), so the f64 exponent
++  // subtract + compare no longer heads roundFront's path; the same latency. Appended here, and the two uses
++  // written on existing lines, so no line moves: Spinal names signals by line, and every core without
++  // roundPipe stays the same netlist byte for byte.
++  def roundDiscard(v : MergeInput) : UInt = {
++    val expBase = muxDouble[UInt](v.format)(exponentF64Subnormal + 1)(exponentF32Subnormal + 1)
++    val expDif = expBase -^ v.value.exponent
++    val expSubnormal = !v.value.special && !expDif.msb
++    var discardCount = (expSubnormal ? expDif | U(0))
++    if (p.withDouble) when(v.format === FpuFormat.FLOAT) {
++      discardCount \= discardCount + 29
++    }
++    discardCount
++  }
+ }
+ 
+ 
+diff -ru a/src/main/scala/vexriscv/ip/fpu/Interface.scala b/src/main/scala/vexriscv/ip/fpu/Interface.scala
+--- a/src/main/scala/vexriscv/ip/fpu/Interface.scala
++++ b/src/main/scala/vexriscv/ip/fpu/Interface.scala
+@@ -126,7 +126,7 @@
+                          withDivSqrt : Boolean = false,
+                          withDiv : Boolean = true,
+                          withSqrt : Boolean = true,
+-                         withShortPipMisc : Boolean = true){
++                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false){
+ 
+   val internalMantissaSize = if(withDouble) 52 else 23
+   val storeLoadType = HardType(Bits(if(withDouble) 64 bits else 32 bits))

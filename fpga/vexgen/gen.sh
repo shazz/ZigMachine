@@ -12,7 +12,8 @@
 # (`make -C fpga vexgen-board` makes the board core and its `nopred` twin); `h8` sets
 # the dynamic predictor's BTB to 256 entries (TIMING_FABLE.md pass 3); `fpu` adds RV32F; `double` adds RV32F
 # and RV32D (PEREGRINE only: a 64-bit D$ behind a 32-bit Wishbone, vexgen/src/main/scala/zm/ZmDBus64.scala);
-# `fpupipe` registers the CPU -> FPU command (ZmFpuPipe.scala: the D core's timing);
+# `fpupipe` registers the CPU -> FPU command (ZmFpuPipe.scala: the D core's timing); `roundpipe` sets
+# FpuParameter.roundPipe (vexgen/patches/fpucore_round_pipe.patch: the f64 rounding's shift count a stage early);
 # `snd` prefixes every module ZmSnd_ (the sound CPU next to the cart CPU in one SoC:
 # docs/hardware/FPGA_SOUND_CPU.md), so the two netlists' VexRiscv/DataCache/InstructionCache never clash;
 # `nodiv` drops the divider (Zmmul: DIV/REM trap, so the firmware is built -march=rv32i_zmmul);
@@ -45,6 +46,7 @@ for spec in "$@"; do
             fpu) opts+=" --fpu" ;;
             double) opts+=" --double" ;;
             fpupipe) opts+=" --fpuPipe" ;;
+            roundpipe) opts+=" --roundPipe" ;;
             brk=*) opts+=" --brk ${f#brk=}" ;;
             snd) opts+=" --prefix ZmSnd_" ;;
             nodiv) opts+=" --noDiv" ;;
@@ -59,4 +61,11 @@ for spec in "$@"; do
     done
     cmds+=("runMain zm.GenZm --iCacheSize $isz --iWays $iways --dCacheSize $dsz --dWays $dways$opts --outputFile VexRiscv_$name --targetDirectory $out")
 done
+# The pinned VexRiscv, copied to build/vexgen_src/ with vexgen/patches/*.patch applied (build.sbt builds the
+# copy): a patch only adds parameters whose defaults keep every older netlist byte for byte.
+src="$FPGA/build/vexgen_src/VexRiscv"
+mkdir -p "$src"
+rsync -a --delete --exclude .git --exclude target --exclude 'src/test' --exclude doc --exclude scripts --exclude assets \
+    "$FPGA/third_party/VexRiscv/" "$src/"
+for p in "$FPGA"/vexgen/patches/*.patch; do patch -s -p1 -d "$src" <"$p"; done
 cd "$FPGA/vexgen" && sbt -batch "${cmds[@]}"

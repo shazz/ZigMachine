@@ -28,6 +28,7 @@ case class ZmArgs(
     fpu: Boolean = false, // RV32F, single precision only (fpga/CYCLES.md "f32 FPU")
     double: Boolean = false, // RV32D too (PEREGRINE only): a 64-bit D$ behind ZmDBus64's 32-bit Wishbone
     fpuPipe: Boolean = false, // a register on the CPU -> FpuCore command (ZmFpuPipe.scala): the D core's timing
+    roundPipe: Boolean = false, // FpuParameter.roundPipe (vexgen/patches/fpucore_round_pipe.patch)
     brk: String = "", // a ZmDBus64 break-test mutant (tests/test_f64.py, ZM_RTL_BREAK=1), never a release core
     prefix: String = "", // prepended to every module name: a second core in the same SoC (the sound CPU)
     noDiv: Boolean = false, // Zmmul: MUL/MULH only, DIV/REM trap (the sound CPU: docs/hardware/FPGA_SOUND_CPU.md)
@@ -55,6 +56,7 @@ object GenZm {
       opt[Unit]("fpu").action((_, c) => c.copy(fpu = true))
       opt[Unit]("double").action((_, c) => c.copy(fpu = true, double = true))
       opt[Unit]("fpuPipe").action((_, c) => c.copy(fpuPipe = true))
+      opt[Unit]("roundPipe").action((_, c) => c.copy(roundPipe = true))
       opt[String]("brk").action((v, c) => c.copy(brk = v))
       opt[String]("prefix").action((v, c) => c.copy(prefix = v))
       opt[Unit]("noDiv").action((_, c) => c.copy(noDiv = true))
@@ -123,7 +125,7 @@ object GenZm {
   // multiplier is split in two DSPs a single mantissa (3 x 4 tiles a double); the register file is synchronous (BRAM).
   def fpuPlugin(a: ZmArgs): List[Plugin[VexRiscv]] =
     if (!a.fpu) Nil
-    else List(new FpuPlugin(externalFpu = a.fpuPipe, p = FpuParameter(withDouble = a.double, mulWidthA = 24, mulWidthB = 17)))
+    else List(new FpuPlugin(externalFpu = a.fpuPipe, p = FpuParameter(withDouble = a.double, mulWidthA = 24, mulWidthB = 17, roundPipe = a.roundPipe)))
 
   def translator(a: ZmArgs): Plugin[VexRiscv] =
     if (a.seal) new ZmSealPlugin(ioRange = _.msb) else new StaticMemoryTranslatorPlugin(ioRange = _.msb)
