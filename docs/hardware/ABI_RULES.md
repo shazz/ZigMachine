@@ -47,7 +47,9 @@ mirrors (`apps/c`, `apps/rust`) carry only memory helpers, so no header changes.
 | 5 | `joy2` | a second pad reaches `input2` / `inputRelease2` | player 2 is merged into player 1 |
 | 6 | `bard_fm` | the BARD queue has the FM device (HW 1.20.0, `zg.bard.fm`: timed YM2612 + SN76489 writes under the VGM tune; the browser, the native host and a system with the M4 audio image) | play the tune alone (`zg.requestSong`, `zg.stopSong`), no effects; the device's writes would be refused (counted) |
 
-Bits 7..31 are free.
+| 7 | `ziggy_f64` | ZIGGY has an f64 FPU (RV32D) and the system image uses it: PEREGRINE's f64 bitstream with a ZM_FPU=2 image (R85 improvement 5, docs/hardware/boards/PEREGRINE.md); the browser and the native host set it (their f64 is the host's hardware); the board's firmware declares it only from such an image (`fpga/cycles/bcaps.c`), so KESTREL reads 0 | f64 stays soft-float on the board (~140-560 cycles an op): keep it out of per-frame code, as the CLAUDE.md float rule says (raytrace's key 6 refuses) |
+
+Bits 8..31 are free.
 
 ### Who sets it
 
@@ -56,7 +58,8 @@ Bits 7..31 are free.
 - **Native host** (`fpga/host`): same default; `--caps <hex>` (`host_caps`, applied in `host_boot_machine`).
 - **Harnesses**: `machine.hwSetCaps(0)` after instantiating the machine (`copro_boot.mjs`, `caps_check.mjs`).
 - **Board**: firmware declares what its bitstream has, once, before the cart boots, exactly as it does for
-  `hwSetDeskAvailable` (`fpga/cycles/bdesk.c`). NOT DONE YET (needs a firmware rebuild, no RTL), see section 5.
+  `hwSetDeskAvailable` (`fpga/cycles/bdesk.c`). Done for `ziggy_f64` only (`fpga/cycles/bcaps.c`, after
+  `bdesk_boot`: cleared unless the image is RV32D; tests/test_bcaps.py); the other bits: section 5.
 
 `hwSetCaps` is a host call, not part of the cart's table: a cart can read the word, never write it.
 
