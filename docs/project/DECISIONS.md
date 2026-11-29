@@ -2483,6 +2483,7 @@ batch) modulates a whole plane for free, so no ZIGGY loop is left bound by it; 1
 channels carry into each other); folding the ops into ZmX2Plugin (re-measures v2's core; a separate plugin keeps
 its netlist and bench untouched); dropping avg565 (the blur barely gains, but the op is a few dozen LUTs and a
 cross-fade or trail without a zoomed fetch is bound by it).
-**Consequences:** one more core variant to carry (VexRiscv_I16w2D32w4SealFpuZmx23E.v, 32 KiB 4-way D$ only). An image
+**Consequences:** +397 LUT, +74 FF, 0 DSP, 0 BRAM on the core out of context (xc7z020, 10 ns: +0.295 ns vs v2's +0.427;
+9 ns: +0.139 vs +0.585, the worst path not through v3). One more core variant to carry (VexRiscv_I16w2D32w4SealFpuZmx23E.v, 32 KiB 4-way D$ only). An image
 built ZM_ZMX3 on a core without v3 traps and trap.c runs the C twin (correct, ~210 cycles an op). test_zmx2.py's
 "next free" encodings move to funct7 16/19 on a Zmx23 core (zmx2.c ZMX3_CORE).

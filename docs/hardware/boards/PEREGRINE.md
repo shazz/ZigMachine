@@ -216,6 +216,14 @@ uses the ops when its core's name says `Zmx23` (boards.mk BOARD_ZMX3 -> split.mk
 | I16w2D64w4SealFpuZmxE | 4,239 | 3,248 | 25.5 | 6 | +0.312 |
 | I16w2D16w2SealFpuZmx2E (v2) | 4,317 | 3,279 | 12.5 | 6 | +0.655 |
 | I16w2D32w4SealFpuZmx2E (both) | 4,396 | 3,281 | 17.5 | 6 | +0.427 |
+| I16w2D32w4SealFpuZmx23E (+ ZM-X v3, 29 Nov) | 4,793 (+397) | 3,355 | 17.5 | 6 | +0.295 |
+| I16w2D32w4SealFpuZmx2E at 9 ns (111.1 MHz) | 4,403 | 3,337 | 17.5 | 6 | +0.585 |
+| I16w2D32w4SealFpuZmx23E at 9 ns (111.1 MHz) | 4,808 (+405) | 3,331 | 17.5 | 6 | +0.139 |
+
+ZM-X v3's six channel multipliers went to LUTs (0 DSP more). Neither v3 run's worst path goes through ZmX3Plugin: at
+10 ns it is decode->execute RS2 into the D$'s collision check (RS2 now also feeds v3's lanes), at 9 ns the I$ fetch
+into the FPU scoreboard, the path the 111.1 MHz SoC builds already name. The v2 baseline run reproduced the table's
+row above to the LUT. One seed each; the SoC bit decides.
 
 ### The SoC on the 7020 (`make BOARD=peregrine bitstream`, `fit`, one variant at a time)
 
