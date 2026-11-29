@@ -6,7 +6,7 @@
 // See docs/hardware/BLITTER_HW_SPEC.md "FPGA implementation".
 `default_nettype none
 
-module zm_blit (
+module zm_blit #(parameter POLY = 0) (   // POLY: the POLY op (HW 1.21.0, SocParams chisel_poly; 0 = KESTREL)
     input  wire         clk,
     input  wire         rst,
     // register port: word index in the block (byte offset from OFF_BLIT / 4), byte enables
@@ -54,7 +54,7 @@ module zm_blit (
         .q_be(q_be), .q_wdata(q_wdata), .t_raddr(t_raddr), .t_rdata(t_rdata), .ld_we(ld_we), .ld_word(ld_word),
         .ld_be(ld_be), .ld_data(ld_data), .core_start(core_start), .core_busy(core_busy), .d_base(rf[287:256]), .busy(q_busy),
         .copying(q_copying));
-    zm_blit_core core (.clk(clk), .rst(rst), .start(core_start), .rf(rf), .ht_y(ht_y), .ht_row(ht_row), .ht_nz(ht_nz), .busy(core_busy), .cyc_we(cyc_we),
+    zm_blit_core #(.POLY(POLY)) core (.clk(clk), .rst(rst), .start(core_start), .rf(rf), .ht_y(ht_y), .ht_row(ht_row), .ht_nz(ht_nz), .busy(core_busy), .cyc_we(cyc_we),
         .cyc_val(cyc_val), .rd_req_valid(rd_req_valid), .rd_req_ready(rd_req_ready), .rd_req_addr(rd_req_addr),
         .rd_rsp_valid(rd_rsp_valid), .rd_rsp_data(rd_rsp_data), .wr_req_valid(wr_req_valid),
         .wr_req_ready(wr_req_ready), .wr_req_addr(wr_req_addr), .wr_req_data(wr_req_data),

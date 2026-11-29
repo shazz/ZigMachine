@@ -1,0 +1,55 @@
+# PEREGRINE 3D unit, phase B: S2, CHISEL as the rasterizer (R85 improvement 6)
+
+Started 29 Nov 2026 on `feat/peregrine-3d`, after phase A settled the gate (PEREGRINE_3D_PHASE_A.md section 6: the
+racer's fill is 83-95 % CPU edge walk and larger than its transform). Each step is RTL behind a SocParams switch
+(KESTREL's CHISEL unchanged), a machine model, and a cart path asked for by a capability bit.
+
+## 1. Step 1 (29 Nov): the polygon span generator
+
+`fpga/rtl/blitter/zm_blit_poly.v`: a convex polygon (3-9 Q4 vertices) to flat spans, **bit-exact with the racer's
+emitter** (`apps/zig/scenes/racer/poly.zig`, the code its CPU fill and AFFINE sink share today): the strict top
+and bottom, one exact `@divTrunc` an edge (radix 2), the wrapped `<< 4` and the +-2^26 clamp, the start step's
+low 32 bits, the [left, right) pixel-centre rule, the clip rows and width. Standalone: step 2 feeds the AFFINE
+walker from its span stream, so the racer's flat spans (and Gouraud as `du` over a palette ramp, affine
+texture as per-span `u0, v0`) need no CPU edge walk.
+
+- **Proof**: `fpga/tests/test_rtl_polyspan.py` (in `make test`): 2 x 4,000 polygons (hulls of both windings,
+  the racer's quads, slivers, flat tops, points, 1/16-row edges 70-500 px wide for the clamp, off every side,
+  six clip windows) span for span against the emitter itself (`tests/polyspan_ref`), with backpressure; 7
+  mutants (row bias, span bias, slope clamp, start step, the vertex wrap, the divide's sign, the width clip),
+  each caught (`ZM_RTL_BREAK=1`).
+- **Cost** (OOC xc7z020, 9 ns, routed): **820 LUT, 629 FF, 5 DSP, 0 BRAM, WNS +0.319 ns**.
+- **Speed**: an edge 40 clocks (the divide 34), a span 3 clocks: the test scripts run 4,000 polygons /
+  127,000 spans in 0.99 M clocks. The city at R 8 (~830 kept polygons, ~15,400 rows a frame, frame_cost) is
+  ~0.19 M CHISEL clocks [e], running beside ZIGGY, against the 1.39 Mc of CPU walk the board measured in F.
+- Next: step 2, the stream into `zm_blit_tex` behind a POLY op (a polygon list in cart RAM, the queue's
+  descriptor), the machine wasm model (the same emitter), the racer's AffineSink switched by the capability
+  word; then a radix-4 divide (edges 22 clocks) if the board shows setup-bound frames.
+
+## 2. Step 2 (29 Nov): POLY, a CHISEL op
+
+- **The op** (HW 1.21.0, `COMMAND` 8, capability bit 8 `chisel_poly`; BLITTER_HW_SPEC §4.8): a list of 40-byte
+  polygon records in cart RAM; `zm_blit_tpoly` streams them from the list FIFO into `zm_blit_poly`, whose spans
+  drive the AFFINE walker (`zm_blit_tex`) with the texel `(colour, 0)`. One CHISEL op replaces the racer's CPU edge
+  walk and its span records.
+- **KESTREL unchanged**: `zm_blit` parameter `POLY` (SocParams `chisel_poly`, preset `PEREGRINE_SYS111_POLY`);
+  without it the LiteX instance gets no parameter, and KESTREL's generated gateware is identical before and after
+  (`.v` modulo LiteX's hierarchy comment order, `.xdc`/`.ys`/build script byte for byte). POLY = 0 synthesises to
+  4,255 LUT / 2,883 FF (was 4,257 / 2,883: the same logic re-optimised) and runs every existing CHISEL script.
+- **Cost** (OOC xc7z020, 9 ns, placed and routed): CHISEL POLY = 0 **4,114 LUT / 2,885 FF / 0.5 BRAM / 24 DSP,
+  WNS +0.542**; POLY = 1 **5,042 LUT / 3,583 FF / 0.5 BRAM / 29 DSP, WNS +0.402** (the worst path is TRIANGLE's,
+  not POLY's): **+928 LUT, +698 FF, +5 DSP** for the op.
+- **Software**: the machine draws POLY (`machine/blitter_poly.zig`, the emitter's walk, checked span for span
+  against `poly.zig` by `tests/polyspan_ref`), `zg.chisel_poly.fill()`, and the racer's key `/` (polysink.zig: the
+  kept polygons as records, shadows and smoke still through the AffineSink after a flush and a sync).
+- **Proof**: `racer_poly.mjs` (in the racer gate): POLY = the CPU fill byte for byte at the 16 poses (and their
+  pins) and in a race frame with the pack, capabilities off falls back to AFFINE; `test_rtl_blitter.py` with a
+  POLY script (600 ops, 300 POLY) RTL = machine in its fast, random and deep memories, POLY's 7 mutants, the
+  POLY = 0 build on every other script; `test_rtl_polyspan.py` as in step 1.
+- **Why opt-in, not the racer's default yet**: the board firmware does not clear capability bits (ABI_RULES §5:
+  every board reports every bit), so a KESTREL card would think it has POLY and draw nothing; and POLY cannot hand
+  back the span and pixel counts the bench's CSV reports. Both are one line each once `fpga/cycles/bcaps.c`
+  (feat/peregrine-f64) clears bit 8 on a CHISEL without POLY.
+- **Next**: the board (Matt): a `PEREGRINE_SYS111_POLY` bitstream, the racer with `/` on the city and a race, F
+  against AFFINE; then Gouraud (`du` over a ramp) and affine texture in the record (a 2nd record format), the
+  z-buffer and texture pages (PEREGRINE_3D_PHASE_A.md section 4).

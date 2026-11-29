@@ -386,6 +386,12 @@ Full model in `docs/hardware/BLITTER_HW_SPEC.md`; drive it via `zigos/blitter.zi
   (`OFF_BLIT + 0x66`, u8, bit 0, sticky until the program clears it) on any write over a
   non-zero byte; `CON.IFE`/`EFE` (bits 4/5) are the Amiga's area fill on BLIT and FILL,
   per bit, each row's carry from `CON2.FILL_CARRY` (bit 7).
+- **CHISEL POLY — since 1.21.0** (`docs/hardware/BLITTER_HW_SPEC.md` §4.8, ZigOS `zg.chisel_poly`, capability
+  bit 8 `chisel_poly`: ask first): `COMMAND` 8 **POLY** walks `SPAN_COUNT` 40-byte polygons at `SPAN_BASE`
+  (as AFFINE's list): `n` u8 (3..9, others draw nothing), colour u8, 0 u16, nine `(x, y)` i16 Q4 vertices. Each
+  convex polygon is scan-converted with Kestrel Racing's emitter walk (pixel centres, one slope an edge) inside
+  the clip's rows and right edge, and each span drawn as AFFINE's with the texel `(colour, 0)`. Hardware: a
+  CHISEL built with `POLY = 1` (PEREGRINE, SocParams `chisel_poly`); KESTREL's CHISEL refuses `COMMAND` 8.
 - **Not built:** a cycle-budgeted mode.
 
 ```

@@ -229,6 +229,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--out", help="z7: the build directory (default fpga/build/<board>/soc_z7)")
     p.add_argument("--astro", action="store_true", help="z7: ASTROLABE's mailbox (soc/zm_astro.py, SPIKE)")
+    p.add_argument("--chisel-poly", action="store_true", help="z7: CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0; needs --blit)")
     p.add_argument("--hp-probe", action="store_true", help="z7: the read path's debug probe (cycles/bdiag.c mode 4)")
     p.add_argument("--vivado-explore", action="store_true", help="z7, vivado: --vivado-directives explore")
     p.add_argument(

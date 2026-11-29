@@ -159,24 +159,6 @@ Own microcode would buy dual issue (PS2 VU: upper FMAC + lower DIV/load a cycle)
   replacing the racer's CPU edge walk; (2) the z-buffer and texture pages; (3) blend + bilinear; S1's dot3 in ZIGGY
   as the cheap transform cut meanwhile; then S3 (the VUs).
 
-## 7. Phase B step 1, measured (29 Nov): the polygon span generator
+## 7. Phase B
 
-`fpga/rtl/blitter/zm_blit_poly.v`: a convex polygon (3-9 Q4 vertices) to flat spans, **bit-exact with the racer's
-emitter** (`apps/zig/scenes/racer/poly.zig`, the code its CPU fill and AFFINE sink share today): the strict top
-and bottom, one exact `@divTrunc` an edge (radix 2), the wrapped `<< 4` and the +-2^26 clamp, the start step's
-low 32 bits, the [left, right) pixel-centre rule, the clip rows and width. Standalone: step 2 feeds the AFFINE
-walker from its span stream, so the racer's flat spans (and Gouraud as `du` over a palette ramp, affine
-texture as per-span `u0, v0`) need no CPU edge walk.
-
-- **Proof**: `fpga/tests/test_rtl_polyspan.py` (in `make test`): 2 x 4,000 polygons (hulls of both windings,
-  the racer's quads, slivers, flat tops, points, 1/16-row edges 70-500 px wide for the clamp, off every side,
-  six clip windows) span for span against the emitter itself (`tests/polyspan_ref`), with backpressure; 7
-  mutants (row bias, span bias, slope clamp, start step, the vertex wrap, the divide's sign, the width clip),
-  each caught (`ZM_RTL_BREAK=1`).
-- **Cost** (OOC xc7z020, 9 ns, routed): **820 LUT, 629 FF, 5 DSP, 0 BRAM, WNS +0.319 ns**.
-- **Speed**: an edge 40 clocks (the divide 34), a span 3 clocks: the test scripts run 4,000 polygons /
-  127,000 spans in 0.99 M clocks. The city at R 8 (~830 kept polygons, ~15,400 rows a frame, frame_cost) is
-  ~0.19 M CHISEL clocks [e], running beside ZIGGY, against the 1.39 Mc of CPU walk the board measured in F.
-- Next: step 2, the stream into `zm_blit_tex` behind a POLY op (a polygon list in cart RAM, the queue's
-  descriptor), the machine wasm model (the same emitter), the racer's AffineSink switched by the capability
-  word; then a radix-4 divide (edges 22 clocks) if the board shows setup-bound frames.
+The phase B steps and their measurements are in `PEREGRINE_3D_PHASE_B.md`.

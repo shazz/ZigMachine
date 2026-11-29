@@ -4,6 +4,7 @@
 # PERIOD=<ns> (env) constrains the clock port CLOCK (env, default sys_clk) and reports WNS: a synthesis
 # estimate with no routing delay, unless IMPL=1, which also places and routes.
 # FLATTEN=none keeps every module's logic in it (an honest per-module bill, a little larger in total).
+# GENERIC="NAME=VALUE ..." sets the top's parameters (e.g. GENERIC="POLY=1" for zm_blit's POLY op).
 # HIER=1 also writes OUTDIR/hier.rpt, the utilisation by submodule (where the LUTs go).
 # Prints "TOP LUT FF BRAM-tiles DSP" (a tile = one RAMB36 or two RAMB18); the full report is OUTDIR/util.rpt. DEFINES like "FOO=1" (no -D).
 # e.g. PERIOD=10 IMPL=1 CLOCK=clk tools/vivado_ooc.sh zm_pokey build/ooc_pokey "" rtl/audio/zm_audio_frac.v rtl/audio/zm_pokey*.v
@@ -23,7 +24,7 @@ files=(); for f in "$@"; do files+=("$(realpath "$f")"); done; set -- "${files[@
     echo "set_param general.maxThreads ${MAXTHREADS:-2}" # Vivado beside a sim was OOM-killed: 2 threads
     for f in "$@"; do echo "read_verilog {$f}"; done
     vdefs=""; for d in $defs; do vdefs="$vdefs -verilog_define $d"; done
-    echo "synth_design -top $top -part ${ZM_PART:-xc7z010clg400-1} -mode out_of_context -include_dirs {$fpga/gen} $vdefs${FLATTEN:+ -flatten_hierarchy $FLATTEN}"
+    echo "synth_design -top $top -part ${ZM_PART:-xc7z010clg400-1} -mode out_of_context -include_dirs {$fpga/gen} $vdefs${FLATTEN:+ -flatten_hierarchy $FLATTEN}$(for g in ${GENERIC:-}; do printf ' -generic %s' "$g"; done)"
     if [ -n "${PERIOD:-}" ]; then
         echo "create_clock -period $PERIOD -name ${CLOCK:-sys_clk} [get_ports ${CLOCK:-sys_clk}]"
         if [ -n "${IMPL:-}" ]; then echo "opt_design"; echo "place_design"; echo "route_design"; fi

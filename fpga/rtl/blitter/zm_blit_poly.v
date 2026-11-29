@@ -6,7 +6,7 @@
 // so two polygons sharing an edge meet with no gap and no double row.
 //
 // Load the n vertices (3..9) through the v_* port, pulse start; spans come out on a valid/ready stream,
-// top to bottom, one every 3 clocks between edge setups. An edge setup is the divide (34 clocks, radix 2) + 6.
+// top to bottom, one every 4 clocks between edge setups. An edge setup is the divide (34 clocks, radix 2) + 6.
 // Standalone for now: phase B step 2 feeds the AFFINE walker (zm_blit_tex) from this stream.
 module zm_blit_poly (
     input  wire               clk,
@@ -30,11 +30,11 @@ module zm_blit_poly (
     output reg         [7:0]  s_c
 );
     localparam IDLE = 4'd0, SCAN = 4'd1, INIT = 4'd2, ROW = 4'd3, DIV = 4'd4, E1 = 4'd5, OUT = 4'd6, LOAD = 4'd7,
-               E2 = 4'd8, E3 = 4'd9, S1 = 4'd10, E0 = 4'd11;
+               E2 = 4'd8, E3 = 4'd9, S1 = 4'd10, E0 = 4'd11, S2 = 4'd12;
     reg [3:0] st = IDLE;
     assign busy = st != IDLE;
 
-    reg signed [15:0] vx [0:8], vy [0:8];
+    reg signed [15:0] vx [0:15], vy [0:15];   // 9 used; 16 so an idle index never reads out of bounds
     always @(posedge clk) if (v_we) begin vx[v_idx] <= v_x; vy[v_idx] <= v_y; end
 
     // the first row whose centre is at or below y (Q4): (y - 8 + 15) >> 4
@@ -76,12 +76,12 @@ module zm_blit_poly (
     reg late;                                                                   // y > first: the start is stepped
     wire signed [31:0] x_at = ($signed({{16{px[15]}}, px}) <<< 12) + p_base + (late ? p_step : 32'sd0);
 
-    // a row's span, over two clocks: S1 the rounded ends, then ROW's clip and emit
+    // a row's span, over three clocks: S1 the rounded ends, S2 the clip to [0, w), then ROW's emit
     wire signed [31:0] l = ax < bx ? ax : bx, r = ax < bx ? bx : ax;
     reg signed [31:0] l0, r0;
     reg rowed;                                                                  // l0 / r0 are this row's
-    wire signed [31:0] x0 = l0 < 0 ? 32'sd0 : l0;                               // compared at 32 bits, as the
-    wire signed [31:0] x1 = r0 > wd ? wd : r0;                                  // emitter's i32s (a far left edge)
+    reg signed [31:0] x0, x1;                                                   // compared at 32 bits, as the
+                                                                                // emitter's i32s (a far left edge)
 
     always @(posedge clk) begin
         if (rst) begin
@@ -118,7 +118,8 @@ module zm_blit_poly (
                     ax <= ax + adx; bx <= bx + bdx; y <= y + 16'sd1; rowed <= 1'b0;
                 end
             end
-            S1: begin l0 <= (l + 32'sd32767) >>> 16; r0 <= (r + 32'sd32767) >>> 16; rowed <= 1'b1; st <= ROW; end
+            S1: begin l0 <= (l + 32'sd32767) >>> 16; r0 <= (r + 32'sd32767) >>> 16; st <= S2; end
+            S2: begin x0 <= l0 < 0 ? 32'sd0 : l0; x1 <= r0 > wd ? wd : r0; rowed <= 1'b1; st <= ROW; end
             OUT: if (s_ready) begin
                 s_valid <= 1'b0; ax <= ax + adx; bx <= bx + bdx; y <= y + 16'sd1; rowed <= 1'b0; st <= ROW;
             end

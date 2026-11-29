@@ -34,7 +34,7 @@ MUTANTS = [
     ("no_start_step", "late <= y > first_r;", "late <= 1'b0;"),
     ("wrap_at_n", "ia + 4'd1 == nv ? 4'd0", "ia + 4'd1 == 4'd9 ? 4'd0"),
     ("div_sign", "dneg <= num[31] ^ h[16];", "dneg <= h[16];"),
-    ("clip_width", "r0 > wd ? wd : r0", "r0 > wd + 1 ? wd + 1 : r0"),
+    ("clip_width", "x1 <= r0 > wd ? wd : r0;", "x1 <= r0 > wd + 1 ? wd + 1 : r0;"),
 ]
 
 
@@ -139,14 +139,14 @@ def test_the_rtl_holds_its_spans_under_backpressure(oracle: dict[str, Path]) -> 
     assert r.returncode == 0 and "bit-exact" in r.stdout, r.stdout + r.stderr
 
 
-def test_three_clocks_a_span_between_edge_setups(oracle: dict[str, Path]) -> None:
-    """Throughput: clocks <= vertex loads + per polygon (start + scan + init + done) + 40 an edge + 3 a span."""
+def test_four_clocks_a_span_between_edge_setups(oracle: dict[str, Path]) -> None:
+    """Throughput: clocks <= vertex loads + per polygon (start + scan + init + done) + 40 an edge + 4 a span."""
     r = _run([str(build_tb()), "seed1.txt", str(oracle["seed1"])])
     m = re.search(r"(\d+) polygons, (\d+) spans, (\d+) clocks", r.stdout)
     assert m, r.stdout
     polys, spans, clocks = map(int, m.groups())
     loads = sum(int(line.split()[5]) for line in (BUILD / "seed1.txt").read_text().splitlines())
-    assert clocks <= loads + polys * (4 + 9) + 2 * loads * 40 + 3 * spans + 1
+    assert clocks <= loads + polys * (4 + 9) + 2 * loads * 40 + 4 * spans + 1
 
 
 @pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")

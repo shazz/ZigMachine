@@ -39,6 +39,7 @@ class SocParams:
     comp_mhz: float = 125.0  # FRESCO's compositor
     vivado_directives: str = "fit_timing"  # the place/route set the board closes timing with
     astro: bool = False  # ASTROLABE's mailbox (soc/zm_astro.py): one RAMB36 + ~164 LUT, glass serves it
+    chisel_poly: bool = False  # CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0, R85 S2): ~+800 LUT, +5 DSP; 0 = KESTREL's
 
     def __post_init__(self) -> None:
         if self.ziggy_reads not in READS:
@@ -70,6 +71,7 @@ class SocParams:
             "comp_mhz": self.comp_mhz,
             "vivado_directives": self.vivado_directives,
             "astro": self.astro,
+            "chisel_poly": self.chisel_poly,
         }
 
 
@@ -92,3 +94,7 @@ KESTREL_V13_ASTRO: Final = replace(KESTREL_V13, astro=True, vivado_directives="f
 # 111.1 MHz, N = 8 is 125 (= comp: soc/zm_z7.py Z7CRG then makes them ONE clock). 112.5 is not on it.
 PEREGRINE_SYS111: Final = replace(KESTREL_V13_ASTRO, sys_mhz=1000 / 9)
 PEREGRINE_SYS125: Final = replace(KESTREL_V13_ASTRO, sys_mhz=125.0)
+# R85 improvement 6, phase B (29 Nov): CHISEL with the POLY op (S2: convex polygons scan-converted in the blitter,
+# zm_blit POLY = 1; docs/hardware/studies/PEREGRINE_3D_PHASE_B.md). Not PEREGRINE's default until the board
+# firmware clears capability bit 8 on bitstreams without it (docs/hardware/ABI_RULES.md section 5).
+PEREGRINE_SYS111_POLY: Final = replace(PEREGRINE_SYS111, chisel_poly=True)
