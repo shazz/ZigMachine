@@ -179,15 +179,29 @@ def test_a_network_the_osd_joined_is_not_rejoined_by_the_late_dongle_rule(fake: 
     assert not any(c.startswith("wpa_supplicant") for c in calls(fake))
 
 
-def test_a_link_cfg80211_calls_not_connected_is_joined_again_once(fake: Path) -> None:
-    # R95: the cold-boot join completed with BSSID 00:00:00:00:00:00; traffic flowed, the OSD said no Wi-Fi.
+def test_a_link_cfg80211_calls_not_connected_is_scanned_then_joined_again_three_times_at_most(fake: Path) -> None:
+    # R95: the join completed with BSSID 00:00:00:00:00:00 when wpa_supplicant's scans failed; a successful scan
+    # then a join fixed it on the board (28-29 Nov). One rejoin was not always enough: now up to LINK_MAX (3).
     (fake / "link").write_text("Not connected.\n")
     (fake / "power_save").write_text("Power save: off\n")
+    for _ in range(5):
+        run(fake, "tick")
+    log = calls(fake)
+    assert sum(c.startswith("wpa_supplicant") for c in log) == 3  # LINK_MAX, then no rejoin loop
+    first_scan = log.index("iw dev wlan0 scan")
+    first_join = next(i for i, c in enumerate(log) if c.startswith("wpa_supplicant"))
+    assert first_scan < first_join  # the scan comes before the join
+    assert "scanned, joined again (3/3)" in syslog(fake)
+
+
+def test_scans_that_keep_failing_are_retried_then_the_join_goes_ahead_and_says_so(fake: Path) -> None:
+    (fake / "link").write_text("Not connected.\n")
+    (fake / "power_save").write_text("Power save: off\n")
+    (fake / "scan_rc").write_text("1")
     run(fake, "tick")
+    assert sum(c == "iw dev wlan0 scan" for c in calls(fake)) == 5  # SCAN_TRIES
+    assert "no scan succeeded before the rejoin (5 tries)" in syslog(fake)
     assert sum(c.startswith("wpa_supplicant") for c in calls(fake)) == 1
-    assert "cfg80211 says not connected: joined again" in syslog(fake)
-    run(fake, "tick")
-    assert sum(c.startswith("wpa_supplicant") for c in calls(fake)) == 1  # once: no rejoin loop
 
 
 def test_a_link_cfg80211_reports_connected_is_left_alone(fake: Path) -> None:

@@ -75,6 +75,8 @@ join() {
 
 # reprobe, rebind, lost, check_usb, usb_rearm: the USB side, beside this script.
 . "${0%/*}/kwifi_usb"
+# check_link, scan_ok: the cfg80211 link check (R95), beside this script.
+. "${0%/*}/kwifi_link"
 
 # The gateway DHCP gave, if any.
 gateway() { ip route 2>/dev/null | awk '$1 == "default" { print $3; exit }'; }
@@ -95,16 +97,6 @@ check_driver() {
     echo 0 > $RUN/miss
 }
 
-# R95 (PEREGRINE 28 Nov): the first join after a cold boot can complete with BSSID 00:00:00:00:00:00
-# (wpa.log), cfg80211 then WARNs (sme.c) and keeps the link "Not connected." while DHCP and traffic
-# work, so the OSD shows no Wi-Fi. A rejoin reports the real AP: done once a join (relinked marks it).
-check_link() {
-    [ "$(cat $SYS/class/net/wlan0/carrier 2>/dev/null)" = 1 ] || return 1
-    [ ! -e $RUN/relinked ] || return 1
-    case "$(iw dev wlan0 link 2>/dev/null)" in "Not connected"*) ;; *) return 1 ;; esac
-    touch $RUN/relinked
-    join && log "carrier up but cfg80211 says not connected: joined again"
-}
 
 # The gateway: answered, or one more silent look (a rejoin at MISS, a re-probe at 2 x MISS).
 check_gateway() {

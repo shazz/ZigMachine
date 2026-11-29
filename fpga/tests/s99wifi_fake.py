@@ -35,7 +35,8 @@ ping)
     fi
     exit "$(cat "$FAKE/ping_rc" 2>/dev/null || echo 0)" ;;
 iw) [ "$4" = power_save ] && [ "$3" = get ] && cat "$FAKE/power_save" 2>/dev/null
-    [ "$3" = link ] && { cat "$FAKE/link" 2>/dev/null || echo "Connected to 20:6a:94:9c:c9:f8 (on wlan0)"; } ;;
+    [ "$3" = link ] && { cat "$FAKE/link" 2>/dev/null || echo "Connected to 20:6a:94:9c:c9:f8 (on wlan0)"; }
+    [ "$3" = scan ] && exit "$(cat "$FAKE/scan_rc" 2>/dev/null || echo 0)" ;;
 dmesg) cat "$FAKE/dmesg" 2>/dev/null ;;
 logger) shift 2; echo "$*" >> "$FAKE/syslog" ;;
 insmod) cat "$FAKE/sys/bus/usb/devices/1-1.1/authorized" >> "$FAKE/insmod_saw_auth" 2>/dev/null; [ -e "$FAKE/insmod_brings_wlan0" ] && mkdir -p "$FAKE/sys/class/net/wlan0" && echo 1 > "$FAKE/sys/class/net/wlan0/carrier" ;;
