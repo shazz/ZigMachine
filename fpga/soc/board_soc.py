@@ -55,6 +55,7 @@ class SocParams:
     astro: bool = False  # ASTROLABE's mailbox (soc/zm_astro.py): one RAMB36 + ~164 LUT, glass serves it
     fresco_overlap: int = 0  # FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP): 0 = KESTREL's
     chisel_poly: bool = False  # CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0, R85 S2): ~+800 LUT, +5 DSP; 0 = KESTREL's
+    chisel_tri_pre: bool = False  # CHISEL's TRIANGLE edge step registered (zm_blit TRI_PRE = 1): the same clocks and pixels
     audio_pipe: bool = False  # CHORUS's PCM product and mix sums registered (zm_audio_soc PIPE = 1): the same samples
 
     def __post_init__(self) -> None:
@@ -92,6 +93,7 @@ class SocParams:
             "fresco_overlap": self.fresco_overlap,
             "chisel_poly": self.chisel_poly,
             "audio_pipe": self.audio_pipe,
+            "chisel_tri_pre": self.chisel_tri_pre,
         }
 
 
@@ -137,6 +139,7 @@ PEREGRINE_F64_SYS111: Final = replace(
     PEREGRINE_BARD16_FPU_SYS111,
     cpu_core="VexRiscv_I16w2D32w4SealFpuDZmx2EPRF.v",
     audio_pipe=True,
+    chisel_tri_pre=True,
     vivado_directives="perf",
 )
 
@@ -159,5 +162,10 @@ PEREGRINE_ALL_F64: Final = replace(PEREGRINE_F64, fresco_overlap=3, chisel_poly=
 # Everything at 111.1 MHz, f64 included (builds s2/s3 of PEREGRINE_F64.md "111.1 MHz"), and the same without f64.
 PEREGRINE_ALL_F64_SYS111: Final = replace(PEREGRINE_F64_SYS111, fresco_overlap=3, chisel_poly=True)
 PEREGRINE_ALL_SYS111_PERF: Final = replace(
-    PEREGRINE_BARD16_FPU_SYS111, fresco_overlap=3, chisel_poly=True, audio_pipe=True, vivado_directives="perf"
+    PEREGRINE_BARD16_FPU_SYS111,
+    fresco_overlap=3,
+    chisel_poly=True,
+    audio_pipe=True,
+    chisel_tri_pre=True,
+    vivado_directives="perf",
 )

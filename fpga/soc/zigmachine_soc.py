@@ -238,6 +238,7 @@ def parser() -> argparse.ArgumentParser:
         help="z7: FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP; PEREGRINE, R85), 0 = KESTREL's",
     )  # fmt: skip
     p.add_argument("--chisel-poly", action="store_true", help="z7: CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0; needs --blit)")
+    p.add_argument("--chisel-tri-pre", action="store_true", help="z7: CHISEL's TRIANGLE step registered (zm_blit TRI_PRE = 1; PEREGRINE at 111.1 MHz)")
     p.add_argument("--audio-pipe", action="store_true", help="z7: CHORUS's PCM product and mix sums registered (PIPE = 1; PEREGRINE at 111.1 MHz)")
     p.add_argument("--hp-probe", action="store_true", help="z7: the read path's debug probe (cycles/bdiag.c mode 4)")
     p.add_argument("--vivado-explore", action="store_true", help="z7, vivado: --vivado-directives explore")

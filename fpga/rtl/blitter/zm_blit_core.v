@@ -8,7 +8,7 @@
 `default_nettype none
 `include "memmap.vh"
 
-module zm_blit_core #(parameter POLY = 0) (
+module zm_blit_core #(parameter POLY = 0, parameter TRI_PRE = 0) (
     input  wire         clk,
     input  wire         rst,
     input  wire         start,
@@ -96,7 +96,7 @@ module zm_blit_core #(parameter POLY = 0) (
     zm_blit_line sl (.clk(clk), .rst(rst), .go(go[2]), .x0(sx(f_x0)), .y0(sx(f_y0)),
         .x1(sx(f_x1)), .y1(sx(f_y1)), .cx0(cx0), .cy0(cy0), .cx1(cx1), .cy1(cy1), .px_valid(v_l), .px_x(x_l),
         .px_y(y_l), .px_ready(px_ready), .step(line_step), .done(d_l));
-    zm_blit_tri st3 (.clk(clk), .rst(rst), .go(go[3]), .x0(sx(f_x0)), .y0(sx(f_y0)), .x1(sx(f_x1)), .y1(sx(f_y1)),
+    zm_blit_tri #(.PRE(TRI_PRE)) st3 (.clk(clk), .rst(rst), .go(go[3]), .x0(sx(f_x0)), .y0(sx(f_y0)), .x1(sx(f_x1)), .y1(sx(f_y1)),
         .x2(sx(f_x2)), .y2(sx(f_y2)), .cx0(cx0), .cx1(cx1), .ey0(ey0), .ey1(ey1), .px_valid(v_t), .px_x(x_t),
         .px_y(y_t), .px_ready(px_ready), .done(d_t));
     // AFFINE and MAP: their own destination address, the texel's as channel B, their list or map

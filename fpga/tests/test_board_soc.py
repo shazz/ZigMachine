@@ -72,9 +72,10 @@ def test_peregrines_fresco_moves_only_the_compositors_overlap() -> None:
 def test_peregrines_f64_at_111_mhz_moves_the_cores_the_audio_stage_and_the_directives() -> None:
     """R85 (29 Nov): f64 at the card's clock is the EPRF ZIGGY, BARD's FPU on KESTREL's D$, CHORUS's PIPE, `perf`."""
     soc = board_soc.PEREGRINE_ALL_F64_SYS111
-    assert soc.sys_mhz == 1000 / 9 and soc.audio_pipe and soc.vivado_directives == "perf"
+    assert soc.sys_mhz == 1000 / 9 and soc.audio_pipe and soc.chisel_tri_pre and soc.vivado_directives == "perf"
     assert soc.cpu_core == "VexRiscv_I16w2D32w4SealFpuDZmx2EPRF.v" and soc.sound_core == "VexRiscv_SndNdD16Dyn8SxFpu.v"
     assert soc.fresco_overlap == 3 and soc.chisel_poly
+    assert not board_soc.KESTREL_V13_ASTRO.chisel_tri_pre and board_soc.PEREGRINE_ALL_SYS111_PERF.chisel_tri_pre
     assert not board_soc.KESTREL_V13_ASTRO.audio_pipe and board_soc.KESTREL_V13_ASTRO.vivado_directives == "fit"
     assert board_soc.PEREGRINE_ALL_SYS111_PERF.cpu_core == board_soc.PEREGRINE_ZIGGY.cpu_core
     args = parse_args(["--target", "z7", "--board", "peregrine", "--release", "--audio-pipe", "--vivado-directives", "perf"])
