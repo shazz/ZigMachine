@@ -1,7 +1,7 @@
 // Headless OBJ DEMO driver (apps/zig/scenes/obj_demo.zig): boots the cart as
 // docs/ loads it (apps/harness/obj_machine.mjs) and checks the keys and the pictures.
 //
-//   node apps/harness/obj_headless.mjs [<shot dir>] [--break res|shade|erase|pin|blur]
+//   node apps/harness/obj_headless.mjs [<shot dir>] [--break res|shade|erase|pin|blur|tc]
 // (with a shot dir: a PNG of each sphere pin and of the icosahedron in FLAT)
 //
 // Checked:
@@ -33,7 +33,7 @@ import { mkdir } from "node:fs/promises";
 
 const argv = process.argv.slice(2);
 const BREAK = argv.includes("--break") ? argv[argv.indexOf("--break") + 1] : null;
-if (BREAK !== null && !["res", "shade", "erase", "pin", "blur"].includes(BREAK)) { console.error(`obj: unknown --break ${BREAK}`); process.exit(1); }
+if (BREAK !== null && !["res", "shade", "erase", "pin", "blur", "tc"].includes(BREAK)) { console.error(`obj: unknown --break ${BREAK}`); process.exit(1); }
 const OUT = argv[0] && !argv[0].startsWith("--") ? argv[0] : null;
 if (OUT) await mkdir(OUT, { recursive: true });
 const errors = [];
@@ -105,10 +105,11 @@ for (const [name, pins] of Object.entries(PINS_OLD)) {
 }
 
 await import("./obj_blur.mjs").then((m) => m.checkBlur({ boot, press, fail, OUT }));
+await import("./obj_blur_tc.mjs").then((m) => m.checkBlurTc({ boot, press, fail, BREAK, OUT }));
 await import("./obj_modes.mjs").then((m) => m.checkModes({ boot, press, fail, BREAK, LEVELS, PINS_SPHERE, PINS_NEST, pinHash, K_ESC, OUT }));
 
 if (BREAK) { // a break must be caught, and by the check it aims at
-    const WANT = { res: "V/F", shade: "m0s1", erase: "stale", pin: "pinned", blur: "blur" }[BREAK];
+    const WANT = { res: "V/F", shade: "m0s1", erase: "stale", pin: "pinned", blur: "blur", tc: "ADD mode" }[BREAK];
     const hit = errors.find((e) => e.includes(WANT));
     console.log(hit ? `obj: PASS (--break ${BREAK} caught: ${hit.slice(0, 120)})` : `obj: FAIL, --break ${BREAK} was NOT caught`);
     process.exit(hit ? 0 : 1);
@@ -118,4 +119,4 @@ if (errors.length) {
     for (const e of errors) console.log(`  - ${e}`);
     process.exit(1);
 }
-console.log("obj: OK - the old pictures pinned, 1-5 pick the object (4: GLENZ NEST 60/104, 5: RNO CUBE), +/- walk the sphere's 13 levels (V/F from 20/36 to 1986/3968), S cycles 9 modes (ENVMAP last), only last frame's box erased, sphere + nest pins under every split, HUD, Escape; B/V/N: radial blur FEEDBACK and MULTIPASS glow pinned, object plane untouched");
+console.log("obj: OK - the old pictures pinned, 1-5 pick the object (4: GLENZ NEST 60/104, 5: RNO CUBE), +/- walk the sphere's 13 levels (V/F from 20/36 to 1986/3968), S cycles 9 modes (ENVMAP last), only last frame's box erased, sphere + nest pins under every split, HUD, Escape; B/V/N: radial blur FEEDBACK and MULTIPASS glow pinned, TC FEEDBACK and TC MULTIPASS (RGB565 glow ADDed over the object) pinned raw and composited, object plane untouched");

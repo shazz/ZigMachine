@@ -1,7 +1,8 @@
 // --------------------------------------------------------------------------
 // OBJ demo: the RADIAL BLUR experiment's state and glue (kernel: blur.zig).
 //
-//   B  BLUR     OFF -> FEEDBACK -> MULTIPASS
+//   B  BLUR     OFF -> FEEDBACK -> MULTIPASS -> TC FEEDBACK -> TC MULTIPASS (the last two, blurtc.zig:
+//              a true-colour glow ADDED over the object, only where the machine has fresco_blend)
 //   V  CENTRE   screen centre -> object centre -> a light orbiting it
 //   N  STRENGTH 3 levels (zoom per pass / frame, blur.zig LADDER, FEEDBACK)
 //
@@ -23,6 +24,7 @@ const std = @import("std");
 const zg = @import("zigos");
 const fx = @import("fixed3d.zig");
 const blur = @import("blur.zig");
+const blurtc = @import("blurtc.zig");
 const zmx = @import("rom_sdk").zmx;
 
 /// ZM-X on the board, rom.wasm's twin in the browser: the same integers.
@@ -40,8 +42,9 @@ pub const Ops = struct {
 };
 const K = blur.Kernel(Ops);
 
-pub const Mode = enum(u8) { off, feedback, multipass };
-pub const MODE_NAMES = [_][]const u8{ "OFF", "FEEDBACK", "MULTIPASS" };
+pub const TC_PLANE = blurtc.PLANE; // the TC glow, above the object's plane 1
+pub const Mode = enum(u8) { off, feedback, multipass, tc_feedback, tc_multipass };
+pub const MODE_NAMES = [_][]const u8{ "OFF", "FEEDBACK", "MULTIPASS", "TC FEEDBACK", "TC MULTIPASS" };
 pub const Where = enum(u8) { screen, object, light };
 pub const WHERE_NAMES = [_][]const u8{ "SCREEN", "OBJECT", "LIGHT" };
 const LIGHT_STEP = fx.angle(0.045);
@@ -56,6 +59,7 @@ pub const Ctl = struct {
     n: []u32 = &.{}, // the frame's brightness layer
     a: []u32 = &.{}, // FEEDBACK's history / MULTIPASS's ping-pong
     b: []u32 = &.{},
+    tc: blurtc.Tc = .{},
 
     pub fn init(self: *Ctl, back: *zg.LogicalFB) void {
         self.* = .{};
@@ -77,15 +81,24 @@ pub const Ctl = struct {
             const y: u32 = (@as(u32, c.r) * 77 + @as(u32, c.g) * 150 + @as(u32, c.b) * 29) >> 8;
             self.lut[i] = if (c.a == 0) 0 else @intCast(@max(y, 1));
         }
+        self.tc.colourTable(front);
     }
 
-    pub fn cycleMode(self: *Ctl, back: *zg.LogicalFB) void {
-        self.mode = @enumFromInt((@intFromEnum(self.mode) + 1) % MODE_NAMES.len);
+    /// B: the next mode; the TC ones only where the machine can ADD a plane. `tcp` is the TC glow plane.
+    pub fn cycleMode(self: *Ctl, back: *zg.LogicalFB, tcp: *zg.LogicalFB) void {
+        const was_tc = self.isTc();
+        const count: u8 = if (blurtc.Tc.available()) MODE_NAMES.len else @intFromEnum(Mode.tc_feedback);
+        self.mode = @enumFromInt((@intFromEnum(self.mode) + 1) % count);
+        if (was_tc or self.isTc()) self.tc.enable(tcp, self.isTc());
         @memset(self.n, 0);
         @memset(self.a, 0);
         @memset(self.b, 0);
         @memset(back.fb[0 .. @as(usize, back.stride) * back.fb_h], 0);
-        back.is_enabled = self.mode != .off;
+        back.is_enabled = self.mode == .feedback or self.mode == .multipass;
+    }
+
+    pub fn isTc(self: *const Ctl) bool {
+        return self.mode == .tc_feedback or self.mode == .tc_multipass;
     }
 
     pub fn cycleWhere(self: *Ctl) void {
@@ -119,6 +132,7 @@ pub const Ctl = struct {
     pub fn run(self: *Ctl, front: *zg.LogicalFB, back: *zg.LogicalFB, box: [4]i32) void {
         if (self.mode == .off) return;
         const c = self.centre(box);
+        if (self.isTc()) return self.tc.run(front, &self.lut, self.mode == .tc_feedback, self.level, c);
         blur.down(asBytes(self.n), front.fb, front.stride, &self.lut);
         const n = asBytes(self.n);
         var out: []u32 = undefined;

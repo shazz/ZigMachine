@@ -8,6 +8,7 @@
 //   0-4 / n     the enabled planes (0..n-1)      u i o p  plane 0..3's kind: NORM OVER TC TCF
 //   d           redraw STATIC / FULL / BAND      b        the band's lines (8 .. 100)
 //   r           raster OFF / COPPER / HBL        c / x    CPU busy loop up / down
+//   F1-F4 / l   the presets ADD GLOW, SUB SHADOW, MUL TINT, TC KEY (menu.zig)
 //   h           the HUD                          g        the defaults        Escape  leave
 //   e t y j     plane 0..3's blend mode (ALPHA ADD SUB MUL)   k  the true-colour key (HW 1.22.0)
 // Each plane draws diagonal stripes (planes_lab/pattern.zig), a band of its own and transparent
@@ -21,6 +22,7 @@ const menu = @import("planes_lab/menu.zig");
 const pat = @import("planes_lab/pattern.zig");
 const planes = @import("planes_lab/planes.zig");
 const hud = @import("planes_lab/hud.zig");
+const scenes = @import("planes_lab/scenes.zig");
 const ZigOS = zg.ZigOS;
 
 extern fn hostMicros() u32;
@@ -83,7 +85,9 @@ pub const Demo = struct {
         }
     }
 
-    fn ask(self: *Demo, c: cfg.Config) void {
+    fn ask(self: *Demo, new: cfg.Config) void {
+        var c = new;
+        if (c.scene == self.c.scene and c.scene != .none and !c.keepsScene(self.c)) c.scene = .none; // the picture belongs to its layout
         if (c.fits()) {
             self.want = c;
             return;
@@ -100,7 +104,7 @@ pub const Demo = struct {
         self.c = c;
         planes.build(self.os, c, &self.pls);
         if (c.rasterPlane()) |p| planes.raster(p, self.fc);
-        for (0..c.n) |p| planes.draw(self.os, &self.t, &self.pls, p, 0, self.pls[p].kind.height(), 0);
+        if (c.scene != .none) scenes.paint(self.os, c, &self.pls) else for (0..c.n) |p| planes.draw(self.os, &self.t, &self.pls, p, 0, self.pls[p].kind.height(), 0);
         self.band_y = 0;
         self.rebuilt = true;
     }
@@ -129,7 +133,7 @@ pub const Demo = struct {
     pub fn render(self: *Demo, os: *ZigOS, dt: f32) void {
         _ = dt;
         if (self.c.rasterPlane()) |p| planes.raster(p, self.fc);
-        const redraw: cfg.Redraw = if (break_static and self.c.redraw == .static) .full else self.c.redraw;
+        const redraw: cfg.Redraw = if (self.c.scene != .none) .static else if (break_static and self.c.redraw == .static) .full else self.c.redraw;
         for (0..self.c.n) |p| switch (redraw) {
             .static => {},
             .full => planes.draw(os, &self.t, &self.pls, p, 0, self.pls[p].kind.height(), self.fc),

@@ -4,7 +4,7 @@
 //   OFF         plane 0 empty; the object rows are the old pictures (checked in 1 and 5)
 //   FEEDBACK    glow pinned at frame 60 and 120 (the streaks build over frames)
 //   MULTIPASS   glow pinned at frame 60
-//   V, N        the centre and the strength change the glow; B x3 is OFF again, glow gone
+//   V, N        the centre and the strength change the glow; B x5 is OFF again, glow gone (B x3, x4: the TC modes, obj_blur_tc.mjs)
 import { OBJ_Y0, OBJ_Y1, W, H, key } from "./obj_machine.mjs";
 import { PINS_BLUR } from "./obj_pins.mjs";
 
@@ -36,9 +36,9 @@ export async function checkBlur({ boot, press, fail, OUT }) {
     const base = mp.got[0];
     const v = await frames("bbv", 60), vv = await frames("bbvv", 60), n = await frames("bbn", 60);
     if (new Set([base, v.got[0], vv.got[0], n.got[0]]).size !== 4) fail("blur: V (object / light centre) and N (strength) do not change the glow");
-    // B x3 is OFF again and the glow plane is wiped
-    const S = (await frames("bbb", 30)).S;
-    if (lit(S.glow()) !== 0) fail("blur: B three times does not leave the glow plane empty");
+    // B x5 is OFF again (x3 and x4 are the TC modes, obj_blur_tc.mjs) and the glow plane is wiped
+    const S = (await frames("bbbbb", 30)).S;
+    if (lit(S.glow()) !== 0) fail("blur: B five times does not leave the glow plane empty");
     // the blur's HUD line (rows 0..7) and its help (192..199) are drawn
     const S2 = (await frames("b", 3)).S;
     if (!S2.rows(0, 8).some((x) => x) || !S2.rows(192, H).some((x) => x)) fail("blur: no status line at the top or no help at the bottom");

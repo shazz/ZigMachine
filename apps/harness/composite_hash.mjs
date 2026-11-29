@@ -9,12 +9,14 @@
 // FRESCO's ADD / SUB / MUL for blending ones (a machine without it: the JS fold below, ALPHA only).
 //
 //   node apps/harness/composite_hash.mjs <cart.wasm> [frames=1200] [every=10] [--disk X.zmd] [--call F:export:args]
+//                                [--png <file.png>]   (the last sampled picture, 2x: to LOOK at what a hash pins)
 //                                [--expect <total sha256>]   (exit 1 unless the run's total is that)
 //   node apps/harness/composite_hash.mjs --compare a.json b.json      (scene_hash.mjs's compare)
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { cartRam, romRam } from "../../site/js/wasm_hiwater.js";
 import { makeDrive } from "./scene_hash_disk.mjs";
+import { png } from "./skystrike_zig_frame.mjs";
 
 const PAGES = 128; // SHARED_PAGES in machine/sdk/memmap.zig
 const TUBE = [0, 0, 0]; // black, zm_video_mix.v TUBE (since 2026-10-20)
@@ -58,10 +60,11 @@ function over(pfb, D) {
 
 async function fingerprint(argv) {
     const pos = [], calls = new Map();
-    let disk = null, expect = null;
+    let disk = null, expect = null, shot = null;
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === "--disk") disk = argv[++i];
         else if (argv[i] === "--expect") expect = argv[++i];
+        else if (argv[i] === "--png") shot = argv[++i];
         else if (argv[i] === "--call") {
             const [f, name, args = ""] = argv[++i].split(":");
             if (!calls.has(+f)) calls.set(+f, []);
@@ -98,6 +101,7 @@ async function fingerprint(argv) {
         total.update(hash);
         samples.push({ frame: f, hash });
     }
+    if (shot) await png(shot, Uint32Array.from({ length: px }, (_, i) => D[3 * i] | (D[3 * i + 1] << 8) | (D[3 * i + 2] << 16) | 0xff000000), machine.hwPhysWidth(), machine.hwPhysHeight());
     const digest = total.digest("hex");
     // A cart refused a zg.mem buffer ran on a bad pointer: its fingerprint is not evidence.
     if (machine.hwRamAllocFailures()) {

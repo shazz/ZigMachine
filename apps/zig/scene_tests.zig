@@ -12,6 +12,7 @@ test {
     _ = @import("scenes/obj/raster_tests.zig");
     _ = @import("scenes/obj/nest_tests.zig");
     _ = @import("scenes/obj/blur_tests.zig"); // the radial blur kernel
+    _ = @import("scenes/obj/blur565_tests.zig"); // ... and its true-colour twin (ZM-X v3 ops)
     _ = @import("scenes/sysinfo/grid.zig");
     _ = @import("scenes/notepad/doc_test.zig"); // NOTEPAD's text, cursor, selection, clipboard, find
     _ = @import("scenes/notepad/names.zig");

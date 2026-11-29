@@ -238,7 +238,9 @@ every keyed plane (the register block has no room for four).
   did not move); `composite_hash.mjs` hashes it.
 - **ZigOS**: `fb.setBlendMode(.add)` (`zg.blend.Mode`: `.alpha .add .sub .mul`), `fb.setTruecolorKey(true)`,
   `os.setTruecolorKeyColour(rgb565)`; `resetForScene` clears them. PLANES LAB's keys e t y j (a plane's
-  mode) and k (the key) are the worked example.
+  mode) and k (the key) are the worked example; its presets F1-F4 (or l) show one effect each (ADD GLOW,
+  SUB SHADOW, MUL TINT, TC KEY), and the OBJ cart's B key (TC FEEDBACK / TC MULTIPASS) ADDs a true-colour glow
+  over the object with ZM-X v3.
 - **FRESCO**: `fpga/rtl/video/zm_video_mix.v` BLEND (two more mixer stages: MUL's multiplier needs P) and
   `zm_video_paint.v` KEY compute exactly this, behind `zm_video_comp.v`'s BLEND parameter (0 on KESTREL,
   whose gateware does not move); `fpga/tests/test_rtl_video_blend.py` replays it against the machine.
