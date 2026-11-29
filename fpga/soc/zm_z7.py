@@ -149,6 +149,7 @@ class BoardOpts(NamedTuple):
     chisel_poly: bool = False  # CHISEL's POLY op
     chisel_tri_pre: bool = False  # CHISEL's TRIANGLE step registered (zm_blit TRI_PRE)
     audio_pipe: bool = False  # CHORUS's PIPE
+    fresco_blend: bool = False  # FRESCO's blend modes + true-colour key (HW 1.22.0, R85 7a)
 
 
 def _board_soc(
@@ -180,7 +181,7 @@ def _board_soc(
     soc = ZigMachineSoC(
         platform, sys_hz, "pipe", glass=True, video_hp=hp1, uart_name="stub",
         rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=None if hp3 is None else {"hp": hp3, "sound": sound, "sound_core": Path(sound_core) if sound_core else None, "pipe": opts.audio_pipe},
-        hp_probe=hp_probe, fresco_overlap=fresco_overlap,
+        hp_probe=hp_probe, fresco_overlap=fresco_overlap, fresco_blend=opts.fresco_blend,
         # LUT diet A/B (10 Nov): ZM_BUS_TIMEOUT=0 drops LiteX's 20-bit bus timeout (a hung slave then hangs
         # ZIGGY instead of erroring; the seal traps bad addresses first). TIMING_FABLE P1-5.
         bus_timeout=None if os.environ.get("ZM_BUS_TIMEOUT") == "0" else 1e6,

@@ -3,7 +3,9 @@
  *              n x (word uint16_t, value uint32_t)), little-endian, ending at EOF
  *   f<N>.pfb   the PFB after hwClear, then after each enabled plane, in order
  *   f<N>.mem   region offset 0 .. end of memory, as cart.frame() left it
- *   f<N>.meta  "planes <mask>\nvram_changed <0|1>\n" */
+ *   f<N>.meta  "planes <mask>\nvram_changed <0|1>\n"
+ *   f<N>.blend each plane's line records, NB_PLANES x RASTER_HEIGHT bytes (HW 1.22.0, vd_blend)
+ *   f<N>.mpic  the machine's mixer picture, RGBA (vd_dump_pic) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +20,7 @@ static uint32_t g_pass;
 static int g_phys; /* this plane's HBL counts PHYSICAL lines (video.zig) */
 static uint8_t* g_mem_copy;
 static size_t g_mem_len;
+static uint8_t g_blend[ZM_NB_PLANES][ZM_RASTER_HEIGHT];
 
 uint32_t vd_state_off(uint32_t i) {
     if (i < VD_REG_WORDS) return i * 4;
@@ -66,6 +69,7 @@ int vd_begin(wasm_rt_memory_t* m, const char* dir, long frame) {
     (void)m;
     snprintf(g_base, sizeof g_base, "%s/f%ld", dir, frame);
     memset(g_prev, 0, sizeof g_prev); /* the first record carries the whole state */
+    memset(g_blend, 0, sizeof g_blend);
     g_rec = open_part("rec");
     g_pfb = open_part("pfb");
     return g_rec && g_pfb ? 0 : -1;
@@ -95,6 +99,17 @@ void vd_pass_end(wasm_rt_memory_t* m) {
 
 void vd_hbl(wasm_rt_memory_t* m, int kind, uint32_t line) {
     if (g_rec) record(m, kind, g_phys ? line : line + ZM_RASTER_BORDER_Y);
+}
+
+void vd_blend(uint32_t plane, const uint8_t* lines) {
+    if (g_rec && plane < ZM_NB_PLANES) memcpy(g_blend[plane], lines, ZM_RASTER_HEIGHT);
+}
+
+void vd_dump_pic(wasm_rt_memory_t* m, uint32_t ptr) {
+    FILE* f = g_rec ? open_part("mpic") : NULL;
+    if (!f) return;
+    fwrite(m->data + ptr, 1, ZM_PFB_BYTES, f);
+    fclose(f);
 }
 
 void vd_dump_pfb(wasm_rt_memory_t* m) {
@@ -131,6 +146,11 @@ void vd_end(wasm_rt_memory_t* m, uint32_t plane_mask) {
     if (meta) {
         fprintf(meta, "planes %u\nvram_changed %d\n", (unsigned)plane_mask, vram_changed(m));
         fclose(meta);
+    }
+    FILE* bl = open_part("blend");
+    if (bl) {
+        fwrite(g_blend, 1, sizeof g_blend, bl);
+        fclose(bl);
     }
     fclose(g_rec);
     fclose(g_pfb);

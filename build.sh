@@ -136,6 +136,7 @@ NATIVE_TESTS="
     libs/zig/disk.zig
     libs/zig/zmx_test.zig
     libs/zig/zmx2_test.zig
+    libs/zig/zmx3_test.zig
     libs/zig/players/sndh.zig
     libs/zig/players/mfp_test.zig
     libs/zig/players/digi_test.zig
@@ -228,6 +229,7 @@ NATIVE_TESTS="
     machine/copper_lbase_test.zig
     machine/video_tc_test.zig
     machine/video_tc_fade_test.zig
+    machine/video_blend_test.zig
     machine/video_desk_test.zig
     libs/zig/vram_pool.zig
     apps/zig/scenes/desk_test/picture.zig
@@ -489,6 +491,9 @@ gate net node apps/harness/net_check.mjs --break noecho   # ...and a peer that s
 gate net node apps/harness/net_check.mjs --break writeback   # ...and a card that never writes the state back is caught
 gate net node apps/harness/net_check.mjs --break blocking   # ...and a connect that pretends to be done is caught
 gate net zig test --dep hardware -Mroot=libs/zig/net.zig -Mhardware=machine/sdk/hardware.zig   # zg.net: the Req a Socket fills, Err -> error
+gate blend_lib zig test --dep hardware -Mroot=libs/zig/blend.zig -Mhardware=machine/sdk/hardware.zig   # zg.blend (HW 1.22.0): a plane's mode and key bits move only its own nibble of REG_BLEND
+gate blend node apps/harness/blend_check.mjs   # HW 1.22.0 blend modes in the browser's machine: the mixer picture clear of every module of the shared memory, a synthetic frame (a window plane + a full plane, every mode, every alpha) = the formula with its span, hwMixActive sticky until a new cart
+gate blend_break node apps/harness/blend_check.mjs --break   # ...and a reference that forgets the span is caught
 gate notepad node apps/harness/desk_rez_check.mjs   # the desktop's mode across a program load (docs/os/GEM_DESK_MODE.md §5; Matt on the board 9 Nov: Notepad opened in medium over the desk): a fresh ROM told the mode (deskSetScreenMode, as the board's firmware does) opens Notepad in low / medium / the desk, told nothing in medium (Getrez 0xFF); the shell back from a program comes up in the mode it launched it in, a boot in DESKTOP.INF's; a mode past the desk is ignored; the page's launch remembers the return mode
 gate notepad node apps/harness/desk_rez_check.mjs --break carry   # ...and a firmware that never hands the mode over (the board before the fix) is caught
 gate mp3_player node apps/harness/mp3_player_check.mjs --break byte   # ...and one fed byte changed fails both the bytes and the audio check

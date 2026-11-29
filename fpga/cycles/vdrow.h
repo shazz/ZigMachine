@@ -18,6 +18,8 @@ typedef struct {
     uint8_t kind, res;
     uint16_t stride, hs, len, oy, rows; /* stride, hs: fullscreen only (they place the columns) */
     uint32_t fade; /* true colour only (HW 1.16.0): TC_FADE | OFS_R << 8 | OFS_G << 16 | OFS_B << 24 */
+    uint16_t key;  /* true colour with its key bit (HW 1.22.0): TC_KEY */
+    uint8_t blend; /* the plane's BLEND nibble (HW 1.22.0): a mode moves the picture, not one fetched byte */
 } pcfg;
 
 static uint32_t rd(const vd_frame* fr, uint32_t off, int n) {
@@ -41,6 +43,10 @@ static int geom(const vd_frame* fr, int p, pcfg* c) {
     if (k == K_TC || k == K_TCF) /* a fade moves every pixel and no byte the line fetches */
         c->fade = rd(fr, ZM_REG_TC_FADE + (uint32_t)p, 1) | rd(fr, ZM_REG_TC_OFS_R + (uint32_t)p, 1) << 8 |
                   rd(fr, ZM_REG_TC_OFS_G + (uint32_t)p, 1) << 16 | rd(fr, ZM_REG_TC_OFS_B + (uint32_t)p, 1) << 24;
+#endif
+#ifndef VD_BREAK_BLEND /* tests/test_vdirty.py's mutant: the blend mode and key forgotten */
+    c->blend = (uint8_t)(rd(fr, ZM_REG_BLEND, 2) >> (4u * (uint32_t)p) & 0xFu);
+    if ((k == K_TC || k == K_TCF) && (c->blend & ZM_BLEND_KEY)) c->key = (uint16_t)rd(fr, ZM_REG_TC_KEY, 2);
 #endif
     return k != K_OVS && len > 0 && len <= VD_ROWMAX;
 }

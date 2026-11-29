@@ -75,6 +75,13 @@ pub const REG_TC_FADE = memmap.REG_TC_FADE; // 1.16.0 the true-colour fade (docs
 pub const REG_TC_OFS_R = memmap.REG_TC_OFS_R;
 pub const REG_TC_OFS_G = memmap.REG_TC_OFS_G;
 pub const REG_TC_OFS_B = memmap.REG_TC_OFS_B;
+pub const REG_BLEND = memmap.REG_BLEND; // 1.22.0 blend modes + the true-colour key (docs/hardware/HW_API.md "Blend modes")
+pub const REG_TC_KEY = memmap.REG_TC_KEY;
+pub const BLEND_ALPHA = memmap.BLEND_ALPHA;
+pub const BLEND_ADD = memmap.BLEND_ADD;
+pub const BLEND_SUB = memmap.BLEND_SUB;
+pub const BLEND_MUL = memmap.BLEND_MUL;
+pub const BLEND_KEY = memmap.BLEND_KEY;
 pub const TC_FADE_WHITE = memmap.TC_FADE_WHITE;
 pub const OVERSCAN_MAGIC_X = memmap.OVERSCAN_MAGIC_X;
 pub const OVERSCAN_X_TOL = memmap.OVERSCAN_X_TOL;
@@ -193,6 +200,12 @@ pub extern fn hwPlanesNumber() u8;
 pub extern fn hwPhysWidth() u32;
 pub extern fn hwPhysHeight() u32;
 pub extern fn hwVersion() u32; // ZM_HW_VERSION
+// 1.22.0, the machine's mixer for blend modes (for hosts; docs/hardware/HW_API.md "Blend modes"):
+pub extern fn hwMixActive() u32; // 1: show the machine's picture, not a canvas a plane
+pub extern fn hwMixBegin() void; // the picture := the tube
+pub extern fn hwMixPlane(plane: u32) void; // fold the PFB (after hwRenderPlane(plane)) into it
+pub extern fn hwMixPtr() i32; // the 800x280 RGBA picture
+pub extern fn hwMixLine(plane: u32, line: u32) u32; // plane's line record: mode [1:0], drawn [2], full [3]
 pub extern fn hwDeskAvailable() u32; // 1.17.0: 1 where RES_DESK shows (0 on an older board bitstream)
 // 1.18.0, SPIKE: ASTROLABE, the f64 coprocessor (docs/hardware/studies/ARM_FPU_COPROC.md): `count` descriptors at `desc`
 pub extern fn hwAstro(desc: u32, count: u32) u32;

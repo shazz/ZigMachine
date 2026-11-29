@@ -525,7 +525,7 @@
   {
     "id": "tc_through_the_palette",
     "file": "zm_video_paint.v",
-    "old": "lb_data <= tc ? tc_px : pal3;",
+    "old": "lb_data <= tc ? (khit ? 32'd0 : tc_px) : pal3;",
     "new": "lb_data <= pal3;",
     "catch": "s:truecolor"
   },

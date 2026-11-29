@@ -86,6 +86,18 @@ pub inline fn defaultFbBase(plane: usize) u32 {
 // --- registers (offsets from OFF_REG) ---
 pub const REG_RESOLUTION: usize = 0x00; // u8   0 = planes, 1 = truecolor (border-open)
 pub const REG_NB_PLANES: usize = 0x01; // u8   (ro) = 4
+// --- BLEND MODES + TRUE-COLOUR KEY (1.22.0, docs/hardware/HW_API.md "Blend modes"; machine/video_blend.zig) ---
+// Plane p's nibble (bits 4p..4p+3) of BLEND: bits 0..1 how its layer is mixed over the planes below
+// (BLEND_ALPHA, the 1.21.0 picture, _ADD, _SUB, _MUL), bit 2 a true-colour plane's colour key (its
+// pixels equal to TC_KEY are transparent), bit 3 ignored. Read per line, after the line's handler and
+// copper record. One key for every keyed plane: the register block has no room for four.
+pub const REG_BLEND: usize = 0x02; // u16 (0x02..0x03) four nibbles: mode [1:0], key [2]
+pub const REG_TC_KEY: usize = 0x5A; // u16 (0x5A..0x5B) the RGB565 value a keyed true-colour plane leaves transparent
+pub const BLEND_ALPHA: u2 = 0; // P + D (256 - a) >> 8, premultiplied source-over
+pub const BLEND_ADD: u2 = 1; // min(255, D + P)
+pub const BLEND_SUB: u2 = 2; // max(0, D - P)
+pub const BLEND_MUL: u2 = 3; // D (256 - a + P) >> 8: modulate, a plane of white is the identity
+pub const BLEND_KEY: u4 = 4; // a nibble's key bit
 pub const REG_BACKGROUND: usize = 0x04; // u32  border/background RGBA
 pub const REG_PLANE_ENABLE: usize = 0x08; // u8 x4 (informational in v1; host gates blits)
 // --- TRUE-COLOUR FADE (1.16.0, docs/hardware/HW_API.md "True-colour fade"; machine/video_tc_fade.zig) ---
@@ -105,7 +117,7 @@ pub const REG_FB_STRIDE: usize = 0x34; // u16 x4 per-plane row stride in pixels 
 pub const REG_HSCROLL: usize = 0x3C; // u16 x4 per-plane horizontal scroll (re-read PER SCANLINE in SCROLL and, since 1.10.0, OVERSCAN mode → line distort)
 pub const REG_FB_BASE: usize = 0x44; // u32 x4 per-plane framebuffer screen base (0x44..0x53) — pan point for SCROLL mode
 pub const REG_FB_MODE: usize = 0x54; // u8 x4 per-plane render mode (0x54..0x57): 0 normal, 1 fullscreen, 2 scroll, 3 medium, 4 overscan
-pub const REG_RES_FLICKER: usize = 0x58; // u16  overscan-trick latch: the SDK bumps it on a RES_MEDIUM->RES_PLANES flicker so the (untrappable) poke is observable per scanline (0x58..0x59; 0x5A..0x5B free)
+pub const REG_RES_FLICKER: usize = 0x58; // u16  overscan-trick latch: the SDK bumps it on a RES_MEDIUM->RES_PLANES flicker so the (untrappable) poke is observable per scanline (0x58..0x59; 0x5A..0x5B is TC_KEY)
 // The first byte of the cart's RAM window the cart does NOT own: its static
 // data + stack high-water, measured off the cart wasm by the host at load time
 // and written here (see hwSetCartHigh). 0 = the host never told us, which the
@@ -389,6 +401,9 @@ pub const HBL_GLOBAL_ID: u16 = 5;
 // window reach, so the board needs a new bitstream (the video base is compiled into
 // CHISEL) but no RTL change. 4 MiB would have needed a 24-bit CHISEL.
 // --------------------------------------------------------------------------
+// The machine's mixer picture (HW 1.22.0, machine/video_blend.zig): 800x280 RGBA in the machine's own
+// part of the memory, above machine-video.wasm's data and stack (~72 KB; apps/harness/blend_check.mjs).
+pub const MIX_PICTURE: usize = 0x20000;
 pub const HW_VIDEO_BASE: usize = 0x400000; // 4 MiB (demo cart gets [0x100000..0x400000))
 // The cart's RAM window, as reported by the hwRam* instructions. The ceiling is
 // HW_VIDEO_BASE: one byte past it is the video region, and a cart that runs into
@@ -418,13 +433,15 @@ pub const ROM_RAM_BYTES: usize = ROM_RAM_TOP - ROM_RAM_BASE; // 2 MiB
 // rebuild the C/Rust carts; node apps/harness/disk_check.mjs is what catches it.
 pub const SHARED_PAGES: u32 = 128;
 
-pub const ZM_HW_VERSION: u32 = 0x0001_1500; // 1.21.0 — CHISEL POLY (8): convex polygons as flat AFFINE spans, capability bit 8 chisel_poly (PEREGRINE's CHISEL S2, R85); 1.20.0 — capability bit 6 bard_fm: the BARD queue's FM device (zg.bard.fm, machineVgmSfx*: docs/project/DECISIONS.md 2026-11-24); 1.19.0 — the capability word: env.hwCaps() (machine/sdk/caps.zig, docs/hardware/ABI_RULES.md), hwSetCaps for the host; 1.18.0 — ASTROLABE (SPIKE): env.hwAstro(desc, count), the f64 coprocessor's descriptors (machine/sdk/astro.zig, docs/project/DECISIONS.md 2026-11-09 "ASTROLABE"); 1.17.0 — the desk mode: RESOLUTION = RES_DESK, plane 0 alone at 640x480 1:1, hwRenderDesk/hwDeskActive/hwDeskAvailable (docs/project/DECISIONS.md 2026-11-08 "GEM desk mode"); 1.16.0 — the true-colour fade: REG_TC_FADE + REG_TC_OFS_R/G/B per plane, also copper REG targets (docs/project/DECISIONS.md 2026-11-03 "True-colour fade"); 1.15.0 — the true-colour plane: FB_MODE_TRUECOLOR (5) / _FULL (6), RGB565 through FRESCO's painter (docs/project/DECISIONS.md 2026-11-02 "True-colour plane"); 1.14.0 — a cart may claim the four Paula channels (env.hostPaula*: chip RAM uploads, timed Amiga register writes; docs/project/DECISIONS.md 2026-11-02); 1.13.0 — the cart RAM window is 3 MiB [0x100000..0x400000), video at 0x400000, ROM RAM at 0x600000, 8 MiB in all (1.12.0: 4 MiB, never on the board; 1.11.0: CHISEL v2 QUEUE/AFFINE/MAP/mirror/collision/area fill; 1.10.0: copper LBASE + HSCROLL on overscan; 1.9.0: REG_FB_COPPER)
+pub const ZM_HW_VERSION: u32 = 0x0001_1600; // 1.22.0 — FRESCO blend modes: REG_BLEND (ALPHA / ADD / SUB / MUL a plane, per line) + a true-colour colour key (REG_TC_KEY), capability bit 10 fresco_blend, the machine's own mixer hwMix* (PEREGRINE's 7a, R1/R85: docs/project/DECISIONS.md 2026-11-29 "Blend modes"); 1.21.0 — CHISEL POLY (8): convex polygons as flat AFFINE spans, capability bit 8 chisel_poly (PEREGRINE's CHISEL S2, R85); 1.20.0 — capability bit 6 bard_fm: the BARD queue's FM device (zg.bard.fm, machineVgmSfx*: docs/project/DECISIONS.md 2026-11-24); 1.19.0 — the capability word: env.hwCaps() (machine/sdk/caps.zig, docs/hardware/ABI_RULES.md), hwSetCaps for the host; 1.18.0 — ASTROLABE (SPIKE): env.hwAstro(desc, count), the f64 coprocessor's descriptors (machine/sdk/astro.zig, docs/project/DECISIONS.md 2026-11-09 "ASTROLABE"); 1.17.0 — the desk mode: RESOLUTION = RES_DESK, plane 0 alone at 640x480 1:1, hwRenderDesk/hwDeskActive/hwDeskAvailable (docs/project/DECISIONS.md 2026-11-08 "GEM desk mode"); 1.16.0 — the true-colour fade: REG_TC_FADE + REG_TC_OFS_R/G/B per plane, also copper REG targets (docs/project/DECISIONS.md 2026-11-03 "True-colour fade"); 1.15.0 — the true-colour plane: FB_MODE_TRUECOLOR (5) / _FULL (6), RGB565 through FRESCO's painter (docs/project/DECISIONS.md 2026-11-02 "True-colour plane"); 1.14.0 — a cart may claim the four Paula channels (env.hostPaula*: chip RAM uploads, timed Amiga register writes; docs/project/DECISIONS.md 2026-11-02); 1.13.0 — the cart RAM window is 3 MiB [0x100000..0x400000), video at 0x400000, ROM RAM at 0x600000, 8 MiB in all (1.12.0: 4 MiB, never on the board; 1.11.0: CHISEL v2 QUEUE/AFFINE/MAP/mirror/collision/area fill; 1.10.0: copper LBASE + HSCROLL on overscan; 1.9.0: REG_FB_COPPER)
 
 // Register-block overlaps are SILENT (two names, one byte), so the BEAM and RAM
 // ARENA layouts prove at compile time that they clear their neighbours.
 comptime {
     if (REG_PLANE_ENABLE + NB_PLANES > REG_TC_FADE or REG_TC_FADE + NB_PLANES > REG_GLOBAL_HBL_ID) @compileError("memmap: TC_FADE overlaps its neighbours");
     if (REG_GLOBAL_HBL_ID + 2 > REG_TC_OFS_R or REG_TC_OFS_R + NB_PLANES > REG_TC_OFS_G or REG_TC_OFS_G + NB_PLANES > REG_TC_OFS_B or REG_TC_OFS_B + NB_PLANES > REG_FB_HBL_ID) @compileError("memmap: TC_OFS overlaps its neighbours");
+    if (REG_NB_PLANES + 1 > REG_BLEND or REG_BLEND + 2 > REG_BACKGROUND) @compileError("memmap: BLEND overlaps its neighbours");
+    if (REG_RES_FLICKER + 2 > REG_TC_KEY or REG_TC_KEY + 2 > REG_CART_HIGH) @compileError("memmap: TC_KEY overlaps its neighbours");
     if (REG_ROM_HIGH + 4 > REG_BEAM_COUNT) @compileError("memmap: ROM_HIGH overlaps BEAM_COUNT");
     if (REG_BEAM_COUNT + 2 > REG_BEAM_DROPPED) @compileError("memmap: BEAM_COUNT overlaps BEAM_DROPPED");
     if (REG_BEAM_DROPPED + 4 > REG_RAM_ARENA_TOP) @compileError("memmap: BEAM_DROPPED overlaps RAM_ARENA_TOP");
@@ -440,6 +457,7 @@ comptime {
     if (OFF_BLIT_QUEUE < OFF_BEAM_TABLE + BEAM_TABLE_BYTES) @compileError("memmap: QUEUE ring overlaps the BEAM table");
     if (HW_VIDEO_BASE + OFF_BLIT_QUEUE + BLIT_QUEUE_BYTES > ROM_RAM_BASE) @compileError("memmap: QUEUE ring runs into the ROM window");
     if (CART_RAM_TOP > HW_VIDEO_BASE) @compileError("memmap: the cart window runs into the video region");
+    if (MIX_PICTURE + PFB_BYTES > CART_RAM_BASE) @compileError("memmap: the mixer picture runs into the cart window");
     if (HW_VIDEO_BASE + OFF_PFB + PFB_BYTES > ROM_RAM_BASE) @compileError("memmap: the video region runs into the ROM window");
     if (@as(usize, SHARED_PAGES) * 65536 != ROM_RAM_TOP) @compileError("memmap: SHARED_PAGES must end exactly at ROM_RAM_TOP");
 }

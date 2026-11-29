@@ -1,0 +1,127 @@
+[
+  {
+    "id": "blend_mode_ignored",
+    "file": "zm_video_comp.v",
+    "old": "bl_mode <= regs[ZM_REG_BLEND * 8 + cmd_plane * 4 +: 2];",
+    "new": "bl_mode <= 2'd0;",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_plane0s_mode",
+    "file": "zm_video_comp.v",
+    "old": "bl_mode <= regs[ZM_REG_BLEND * 8 + cmd_plane * 4 +: 2];",
+    "new": "bl_mode <= regs[ZM_REG_BLEND * 8 +: 2];",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_span_everywhere",
+    "file": "zm_video_mix.v",
+    "old": "wire       inspan = drawn && (full || (m >= WX0 && m < WX1));",
+    "new": "wire       inspan = drawn;",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_full_ignored",
+    "file": "zm_video_mix.v",
+    "old": "wire       inspan = drawn && (full || (m >= WX0 && m < WX1));",
+    "new": "wire       inspan = drawn && (m >= WX0 && m < WX1);",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_undrawn_lines",
+    "file": "zm_video_comp.v",
+    "old": "bl_plane && (mix_full ||",
+    "new": "bl_plane && (1'b1 ||",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_stride400_window",
+    "file": "zm_video_comp.v",
+    "old": "\n                || (pl_mode == 8'd3 && pl_stride >= ZM_RASTER_WIDTH) || (!known && pl_stride == ZM_STRIDE_FULLSCREEN);",
+    "new": "\n                || (pl_mode == 8'd3 && pl_stride >= ZM_RASTER_WIDTH);",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_medium_overscan_window",
+    "file": "zm_video_comp.v",
+    "old": "|| (pl_mode == 8'd3 && pl_stride >= ZM_RASTER_WIDTH) ||",
+    "new": "||",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_add_wraps",
+    "file": "zm_video_mix.v",
+    "old": "2'd1: o <= add[8] ? 8'd255 : add[7:0];",
+    "new": "2'd1: o <= add[7:0];",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_sub_wraps",
+    "file": "zm_video_mix.v",
+    "old": "2'd2: o <= sub[8] ? 8'd0 : sub[7:0];",
+    "new": "2'd2: o <= sub[7:0];",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_mul_without_p",
+    "file": "zm_video_mix.v",
+    "old": "(md4 == 2'd3 ? {1'b0, p4} : 9'd0)",
+    "new": "9'd0",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_mode_a_stage_early",
+    "file": "zm_video_mix.v",
+    "old": "(md4 == 2'd3 ? {1'b0, p4} : 9'd0)",
+    "new": "(md3 == 2'd3 ? {1'b0, p4} : 9'd0)",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_writes_a_stage_early",
+    "file": "zm_video_mix.v",
+    "old": "wire       vw = BLEND != 0 ? vb6 : v4",
+    "new": "wire       vw = BLEND != 0 ? vb5 : v4",
+    "catch": "s:blend"
+  },
+  {
+    "id": "key_ignored",
+    "file": "zm_video_paint.v",
+    "old": "assign khit = ke && h3 == kv;",
+    "new": "assign khit = 1'b0;",
+    "catch": "s:blend"
+  },
+  {
+    "id": "key_a_column_early",
+    "file": "zm_video_paint.v",
+    "old": "h3 <= h2;",
+    "new": "h3 <= half1;",
+    "catch": "s:blend"
+  },
+  {
+    "id": "key_wrong_bit",
+    "file": "zm_video_planepath.v",
+    "old": ".key_en(regs[ZM_REG_BLEND * 8 + plane * 4 + 2])",
+    "new": ".key_en(regs[ZM_REG_BLEND * 8 + plane * 4 + 3])",
+    "catch": "s:blend"
+  },
+  {
+    "id": "blend_span_everywhere_overlapped",
+    "file": "zm_video_mix.v",
+    "old": "wire       inspan = drawn && (full || (m >= WX0 && m < WX1));",
+    "new": "wire       inspan = drawn;",
+    "catch": "s:blend",
+    "overlap": 3,
+    "fuse": true
+  },
+  {
+    "id": "probe_word0_silent",
+    "file": "zm_video_regs.v",
+    "old": "C_RES:    rd = BLEND != 0 ? regs[W_RES * 32 +: 32] : 32'd0;",
+    "new": "C_RES:    rd = 32'd0;",
+    "catch": "s:blend",
+    "extra": [
+      "--readback0",
+      "1"
+    ]
+  }
+]

@@ -4,7 +4,9 @@
 // premultiplied 8-bit source-over from the tube colour:
 //     P = round(c * a / 255);  D = P + (D * (256 - a) >> 8)
 // For proving a plane MERGE identical: per-plane hashes change when content moves between
-// planes, the composited picture must not.
+// planes, the composited picture must not. Since HW 1.22.0 the fold is the machine's own mixer
+// (hwMixBegin / hwMixPlane, machine/video_blend.zig), which is this source-over for ALPHA planes and
+// FRESCO's ADD / SUB / MUL for blending ones (a machine without it: the JS fold below, ALPHA only).
 //
 //   node apps/harness/composite_hash.mjs <cart.wasm> [frames=1200] [every=10] [--disk X.zmd] [--call F:export:args]
 //                                [--expect <total sha256>]   (exit 1 unless the run's total is that)
@@ -78,11 +80,18 @@ async function fingerprint(argv) {
         machine.hwClear();
         demo.frame(16.6);
         const sample = f % +every === 0;
+        const mixer = sample && machine.hwMixBegin !== undefined;
         if (sample) for (let j = 0; j < D.length; j += 3) D.set(TUBE, j);
+        if (mixer) machine.hwMixBegin();
         for (let p = 0; p < planes; p++) {
             if (!demo.isPlaneEnabled(p)) continue;
             machine.hwRenderPlane(p); // every frame: HBL-driven state must not starve
-            if (sample) over(new Uint8Array(memory.buffer, machine.hwPhysicalPtr(), px * 4), D);
+            if (mixer) machine.hwMixPlane(p);
+            else if (sample) over(new Uint8Array(memory.buffer, machine.hwPhysicalPtr(), px * 4), D);
+        }
+        if (mixer) {
+            const pic = new Uint8Array(memory.buffer, machine.hwMixPtr(), px * 4);
+            for (let i = 0, j = 0; j < D.length; i += 4, j += 3) D.set(pic.subarray(i, i + 3), j);
         }
         if (!sample) continue;
         const hash = createHash("sha256").update(D).digest("hex");

@@ -12,7 +12,10 @@
  *   funct7 3..6 funct3 0  add8s, sub8s, avg8 (floor), add8: four unsigned byte lanes
  *   funct3 7, funct7 = (logW - 3) | (logH - 3) << 3 (bit 6 clear): tex2d
  * ZM-X v2 (PEREGRINE's core; a KESTREL core traps them and trap.c runs this twin):
- *   funct7 8..11 funct3 0  min8u, max8u, key8 (a != 0 ? a : b), perm8 (lane i = a.lane[b.lane[i]], 0 if >= 4) */
+ *   funct7 8..11 funct3 0  min8u, max8u, key8 (a != 0 ? a : b), perm8 (lane i = a.lane[b.lane[i]], 0 if >= 4)
+ * ZM-X v3 (PEREGRINE's core; RGB565, two pixels a word, six channel lanes of 5/6/5 bits):
+ *   funct7 12..15 funct3 0 add565s, sub565s (saturating), avg565 (floor), scale565 ((x * (s + 1)) >> 8,
+ *   s = the low byte of b) */
 #ifndef ZM_ZMX_TWIN_H
 #define ZM_ZMX_TWIN_H
 
@@ -28,6 +31,10 @@
 #define ZMX_F7_MAX8U 9u
 #define ZMX_F7_KEY8 10u
 #define ZMX_F7_PERM8 11u
+#define ZMX_F7_ADD565S 12u
+#define ZMX_F7_SUB565S 13u
+#define ZMX_F7_AVG565 14u
+#define ZMX_F7_SCALE565 15u
 #define ZMX_F3_TEX2D 7u
 #define ZMX_DIMS(logw, logh) ((((logw) - 3u) & 7u) | ((((logh) - 3u) & 7u) << 3)) /* tex2d's funct7 */
 
@@ -73,6 +80,21 @@ static inline uint32_t zmx_lanes2(uint32_t a, uint32_t b, unsigned op) {
     return r;
 }
 
+/* One ZM-X v3 op over the six 565 channels of two pixels (funct7 12..15). */
+static inline uint32_t zmx_565(uint32_t a, uint32_t b, unsigned op) {
+    static const uint8_t at[6] = {0, 5, 11, 16, 21, 27}, bits[6] = {5, 6, 5, 5, 6, 5};
+    uint32_t r = 0, k = (b & 255u) + 1u;
+    for (unsigned i = 0; i < 6; i++) {
+        uint32_t max = (1u << bits[i]) - 1u, x = (a >> at[i]) & max, y = (b >> at[i]) & max, l;
+        if (op == ZMX_F7_ADD565S) l = x + y > max ? max : x + y;
+        else if (op == ZMX_F7_SUB565S) l = x > y ? x - y : 0u;
+        else if (op == ZMX_F7_AVG565) l = (x + y) >> 1;
+        else l = (x * k) >> 8;
+        r |= l << at[i];
+    }
+    return r;
+}
+
 /* The op an encoding names, for trap.c: 1 and *rd set, or 0 when it is no ZM-X op (still illegal). */
 static inline int zmx_eval(uint32_t insn, uint32_t a, uint32_t b, uint32_t* rd) {
     uint32_t f3 = (insn >> 12) & 7u, f7 = insn >> 25;
@@ -82,6 +104,7 @@ static inline int zmx_eval(uint32_t insn, uint32_t a, uint32_t b, uint32_t* rd) 
     if (f7 == ZMX_F7_FUNNEL && f3 >= 1u && f3 <= 3u) return *rd = zmx_funnel(a, b, f3), 1;
     if (f7 >= ZMX_F7_ADD8S && f7 <= ZMX_F7_ADD8 && f3 == 0u) return *rd = zmx_lanes(a, b, f7), 1;
     if (f7 >= ZMX_F7_MIN8U && f7 <= ZMX_F7_PERM8 && f3 == 0u) return *rd = zmx_lanes2(a, b, f7), 1;
+    if (f7 >= ZMX_F7_ADD565S && f7 <= ZMX_F7_SCALE565 && f3 == 0u) return *rd = zmx_565(a, b, f7), 1;
     return 0;
 }
 

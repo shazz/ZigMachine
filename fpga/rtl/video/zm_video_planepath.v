@@ -5,7 +5,9 @@
 // 32-bit words from the 4-byte boundary, so word w is beat (w + addr[2]) / 2.
 `default_nettype none
 
-module zm_video_planepath (
+module zm_video_planepath #(
+    parameter integer BLEND = 0           // zm_video_comp.v BLEND: the painter's true-colour key
+) (
     input  wire          clk,
     input  wire          rst,
     input  wire          latch,
@@ -90,11 +92,12 @@ module zm_video_planepath (
     assign fb_raddr = word[8:1];
     wire [31:0] word_rdata = half ? fb_rdata[63:32] : fb_rdata[31:0];
 
-    zm_video_paint u_paint (
+    zm_video_paint #(.KEY(BLEND)) u_paint (
         .clk(clk), .rst(rst), .start(paint_start), .ncols(ncols), .align(fetch_addr[1:0]),
         .single(single), .dst0(dst0), .wrap(wrap), .tc(tc), .fade(regs[(ZM_REG_TC_FADE + plane) * 8 +: 8]),
         .ofs({regs[(ZM_REG_TC_OFS_B + plane) * 8 +: 8], regs[(ZM_REG_TC_OFS_G + plane) * 8 +: 8],
-              regs[(ZM_REG_TC_OFS_R + plane) * 8 +: 8]}), .stride(stride), .s0(s0), .ov(ov), .band(band),
+              regs[(ZM_REG_TC_OFS_R + plane) * 8 +: 8]}), .key_en(regs[ZM_REG_BLEND * 8 + plane * 4 + 2]),
+        .key(regs[ZM_REG_TC_KEY * 8 +: 16]), .stride(stride), .s0(s0), .ov(ov), .band(band),
         .band_open(band_open), .hit(hit), .flick(flick), .nbase(nbase), .fb_raddr(word_raddr),
         .fb_rdata(word_rdata), .pal_raddr(pal_raddr), .pal_rdata(pal_rdata), .lb_we_lo(lb_we_lo),
         .lb_we_hi(lb_we_hi), .lb_addr(lb_addr), .lb_data(lb_data), .front(lb_front), .done(paint_done));

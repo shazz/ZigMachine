@@ -62,7 +62,7 @@ test "offsets clamp at 0 and 255, per channel, after the fade" {
 test "a faded line: every pixel through the fade, still doubled" {
     const src = [_]u8{ 0xFF, 0xFF, 0x00, 0x00 };
     var out = [_]u64{0} ** 2;
-    tc.line(&out, &src, 0, 2, .{ .ctl = 31 | memmap.TC_FADE_WHITE, .b = -128 });
+    tc.line(&out, &src, 0, 2, .{ .ctl = 31 | memmap.TC_FADE_WHITE, .b = -128 }, null);
     try expectEqual(@as(u64, 0xFF7FFFFF_FF7FFFFF), out[0]);
     try expectEqual(@as(u64, 0xFF7FFFFF_FF7FFFFF), out[1]);
 }

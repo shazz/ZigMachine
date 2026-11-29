@@ -88,6 +88,7 @@ class ZigMachineSoC(SoCCore):
         audio: dict[str, object] | None = None,
         hp_probe: bool = False,
         fresco_overlap: int = 0,
+        fresco_blend: bool = False,
         **kwargs: object,
     ) -> None:
         if glass:  # the board's SoC and soc/hp_sim.py: the firmware times itself with ZMCycles and
@@ -114,7 +115,7 @@ class ZigMachineSoC(SoCCore):
             **kwargs,
         )
         if video_cd == "pipe":  # the board: the whole pipeline, out through HDMI (not in soc/hp_sim.py)
-            self._add_video_pipe(platform, glass, video_hp, hdmi, audio, hp_probe, fresco_overlap)
+            self._add_video_pipe(platform, glass, video_hp, hdmi, audio, hp_probe, fresco_overlap, fresco_blend)
         else:
             self.video = ZMVideoTiming(platform, cd=video_cd)
         self.irq.add("video", use_loc_if_exists=True)
@@ -128,12 +129,14 @@ class ZigMachineSoC(SoCCore):
         audio: dict[str, object] | None,
         hp_probe: bool = False,
         overlap: int = 0,
+        blend: bool = False,
     ) -> None:
         """hp: the video DMA's AXI3 HP port (soc/zm_board_mem.py), else a Wishbone master on the bus.
         audio: soc/zm_audio_soc.py add_audio's arguments (its HP port `hp`, `tap`, `break_`); the
         picture then leaves through zm_hdmi_out with the sound, not zm_dvi_out.
         hp_probe: the read path's debug probe (soc/zm_hp_probe.py), for board-debug builds only.
-        overlap: FRESCO's overlapped pass (soc/zm_video_pipe.py ZMVideo), PEREGRINE only."""
+        overlap: FRESCO's overlapped pass (soc/zm_video_pipe.py ZMVideo), PEREGRINE only.
+        blend: FRESCO's blend modes + true-colour key (ZMVideo, HW 1.22.0), PEREGRINE only."""
         pads = None
         if hdmi:
             req = platform.request  # type: ignore[attr-defined]  # untyped LiteX platform
@@ -151,7 +154,7 @@ class ZigMachineSoC(SoCCore):
         # TV, against black borders (ancool, Matt 2026-10-20); the browser's is black too now.
         self.video = ZMVideo(
             platform, None if audio else pads, overlay=overlay, hp=hp, hp_enable=run, probe=hp_probe, tube=TUBE_BOARD,
-            overlap=overlap,
+            overlap=overlap, blend=blend,
         )
         if audio is not None:  # the machine's sound (soc/zm_audio_soc.py), and HDMI with it
             add_audio(self, platform, **audio)  # type: ignore[arg-type]  # values typed by add_audio's own signature
@@ -236,6 +239,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--fresco-overlap", type=int, choices=(0, 1, 2, 3), default=0,
         help="z7: FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP; PEREGRINE, R85), 0 = KESTREL's",
+    )  # fmt: skip
+    p.add_argument(
+        "--fresco-blend", action="store_true",
+        help="z7: FRESCO's blend modes + true-colour key (rtl/video/zm_video_comp.v BLEND, HW 1.22.0; PEREGRINE, R1)",
     )  # fmt: skip
     p.add_argument("--chisel-poly", action="store_true", help="z7: CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0; needs --blit)")
     p.add_argument("--chisel-tri-pre", action="store_true", help="z7: CHISEL's TRIANGLE step registered (zm_blit TRI_PRE = 1; PEREGRINE at 111.1 MHz)")

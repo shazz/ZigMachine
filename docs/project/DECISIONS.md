@@ -2462,3 +2462,65 @@ texture in the first record (a second record format later, the reserved u16 mark
 **Consequences:** +926 LUT, +698 FF, +5 DSP in CHISEL (5,040 LUT, +0.393 ns routed at 111.1 MHz, OOC). The fill
 becomes CHISEL's pixel rate. The board firmware must clear bit 8 on a CHISEL without POLY before any cart makes it
 its default (ABI_RULES section 5: today every board reports every bit), so the racer's use is opt-in (key `P`, Shift+P; first `/`, moved 29 Nov because glass maps US-QWERTY key positions and `/` never reached the cart from a French AZERTY keyboard).
+
+## 2026-11-29 — Blend modes (HW 1.22.0): ALPHA / ADD / SUB / MUL a plane, a true-colour key, the machine's mixer as the spec
+
+**Status:** accepted on `feat/peregrine-tc7a` (R1, R85 improvement 7a; board test pending, Matt)
+**Context:** Matt, 29 Nov: true colour becomes PEREGRINE's first-class format for 3D demos. A plane could only
+source-over its RGBA (an additive glow faked by a bright colour at low alpha looks like a dirty window), and a
+true-colour plane was always opaque. The register block (0x00..0x7F) had only four free half-words left, and the
+browser's stacked canvases can only draw source-over (CSS has no saturating subtract, and the rounding would be
+the GPU's).
+**Decision:**
+- **ABI**: `REG_BLEND` (0x02, u16: a nibble a plane, mode [1:0], key [2], bit 3 ignored) and `REG_TC_KEY`
+  (0x5A, u16, ONE key for every keyed plane: there is no room for four). Both read per line after the line's
+  handler; the copper cannot write them. Capability bit 10 `fresco_blend` (9 is left to the VU branch).
+- **Maths** (per channel, P = round(c a / 255) as source-over already did): ALPHA P + (d (256 - a) >> 8),
+  ADD min(255, d + P), SUB max(0, d - P), MUL d (256 - a + P) >> 8. a = 0 is the identity in every mode, white
+  is MUL's identity. MUL, not HALF-add: it costs no DSP (the mixer's second multiplier takes (256 - a + P)
+  instead of (256 - a), with P registered a stage earlier) and is the operation a lighting map needs; HALF is
+  ALPHA at a = 128 to within a rounding step.
+- **The span**: a mode applies where its plane draws on the line (the window, or the whole raster for a full
+  mode); elsewhere the layer only carries what lies under it (the PFB keeps BACKGROUND and lower planes'
+  borders) and is mixed ALPHA. Without this, an ADD plane over an overscan picture adds its borders twice.
+- **The key** compares the raw 565 pixel, before the fade, and writes RGBA 0.
+- **The machine is the spec** (machine/video_blend.zig): its own 800x280 mixer picture (at 0x20000, the
+  machine's part of the memory) is what the browser shows once a mode is set, what composite_hash.mjs and the
+  dirty-line proof hash, and what vmix (rebuilt independently from the PFBs + per-line records) and the RTL
+  must equal. ALPHA-only carts keep the canvases (identical bytes: union_intro_main's pin did not move).
+- **Hardware** behind `zm_video_comp` BLEND / SocParams `fresco_blend` (KESTREL's gateware and synthesised
+  compositor netlist identical to origin/main's); the board declares the bit from a boot probe (FRESCO's
+  read-back of register word 0 answers only in a BLEND build).
+**Alternatives considered:** BLEND bits in FB_MODE's spare high bits (a cart comparing FB_MODE == 5 would
+break); four keys in the palette's unused entry 0 of a true-colour plane (the painter has no palette read on a
+565 line); per-frame modes (a handler could not split a plane's lines between ALPHA and ADD, and the copper
+already reads TC registers per line); CSS mix-blend-mode in the browser (no SUB, GPU rounding).
+**Consequences:** +272 LUT, +258 FF, 0 DSP, 0 BRAM on the compositor (OOC on the 7020, OVERLAP 3, placed at
+8 ns: 2,785 LUT, +0.458 ns vs 2,513 / +0.661). The sweep is two clocks longer at its end. A cart that blends
+must ask `zg.caps.has(.fresco_blend)` (KESTREL and older PEREGRINE bits mix ALPHA). An overscan plane with
+closed borders in a non-ALPHA mode applies its mode to its border lines too (documented).
+
+## 2026-11-29 — ZM-X v3 for PEREGRINE: four RGB565 ops (add565s, sub565s, avg565, scale565)
+
+**Status:** accepted (R85 improvement 7a; PEREGRINE_ALL_ZMX3_SYS111 is a candidate, the release pointer does not move)
+**Context:** Matt, 29 Nov: "tc will become the first class citizen for 3d demos". A true-colour plane (HW 1.15.0) is
+a display mode: drawing into it (glows, fades, blurs, light) is per-channel maths on R5 G6 B5 that ZM-X v1/v2's byte
+lanes cannot do, and plain rv32 SWAR for it is long (a saturating 565 add is ~14 ops for two pixels).
+**Decision:** four ops on two pixels a word, per channel, in a new `ZmX3Plugin` (custom-0, funct3 0, funct7 12..15,
+written from MEMORY like v2; ZmXPlugin and ZmX2Plugin untouched: KESTREL's core and the v2 core regenerate byte for
+byte bar the git-hash line): `add565s` = min(x + y, max), `sub565s` = max(x - y, 0), `avg565` = (x + y) >> 1 (FLOOR,
+as avg8: a trail decays to black), `scale565` = (x * (s + 1)) >> 8 with s = rs2[7:0] (255 is the identity and 0 black
+with no special case, one 9-bit multiplier per channel; a round-to-nearest variant would need s = 256 for the
+identity). Measured on a Zmx23 core, 320x200 (tests/test_zmx3_bench.py): glow 19.36 -> 11.70 c/px, fade 15.37 -> 7.48,
+a radial-blur pass 15.80 -> 13.75. Reached as v2 is: env.zm* imports (system table 1.30), twins in rom.wasm, one
+instruction each only in a cart image built ZM_ZMX3, whose default BOARD_ZMX3 is set when the board's core name says
+`Zmx23`; the core is named ...Zmx23E so the `Zmx2` gate for v2 keeps holding (vexgen `zmx3` implies `zmx2`).
+**Alternatives considered:** mul565 (channel x channel, modulate by a light map): FRESCO's MUL blend mode (R1, same
+batch) modulates a whole plane for free, so no ZIGGY loop is left bound by it; 16-bit lane add/sub for 565 (wrong:
+channels carry into each other); folding the ops into ZmX2Plugin (re-measures v2's core; a separate plugin keeps
+its netlist and bench untouched); dropping avg565 (the blur barely gains, but the op is a few dozen LUTs and a
+cross-fade or trail without a zoomed fetch is bound by it).
+**Consequences:** +397 LUT, +74 FF, 0 DSP, 0 BRAM on the core out of context (xc7z020, 10 ns: +0.295 ns vs v2's +0.427;
+9 ns: +0.139 vs +0.585, the worst path not through v3). One more core variant to carry (VexRiscv_I16w2D32w4SealFpuZmx23E.v, 32 KiB 4-way D$ only). An image
+built ZM_ZMX3 on a core without v3 traps and trap.c runs the C twin (correct, ~210 cycles an op). test_zmx2.py's
+"next free" encodings move to funct7 16/19 on a Zmx23 core (zmx2.c ZMX3_CORE).

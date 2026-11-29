@@ -9,6 +9,10 @@
 //     overscan plane 0 (both real per-line writes of one table), and the bar moves
 //   - a configuration over the 1 MiB VRAM pool (three TC FULL planes + an overscan one) is refused:
 //     no trap, the planes the same as without the refused key
+//   - the blend modes (HW 1.22.0, keys e t y j, k the true-colour key): hashed COMPOSITED
+//     (composite_hash.mjs, the machine's own mixer), since a mode moves the picture and no plane's
+//     pixels: ADD, SUB and MUL on an 8-bit plane and ADD on a true-colour one each differ from ALPHA
+//     and from one another, the planes' own frames do not move; the key does move them (alpha 0)
 //   - each configuration's frames equal apps/harness/planes_lab_pin.json (re-bless a deliberate
 //     change with --bless)
 //   node apps/harness/planes_lab_check.mjs [--bless] [--break static|raster]
@@ -32,6 +36,14 @@ function run(keys, frames = FRAMES) {
     const call = (k) => (k.length === 1 ? `key:${k.charCodeAt(0)}` : k);
     const calls = [...pre, ...keys.flatMap((k, i) => ["--call", `${i + 2}:${call(k)}`])];
     const out = execFileSync("node", ["apps/harness/scene_hash.mjs", CART, String(frames), "1", ...calls], { maxBuffer: 1 << 26 });
+    return JSON.parse(out).samples.map((s) => s.hash.slice(0, 16));
+}
+
+// The same, hashed composited (the picture the viewer sees: blend modes move only that).
+function runc(keys, frames = FRAMES) {
+    const call = (k) => (k.length === 1 ? `key:${k.charCodeAt(0)}` : k);
+    const calls = keys.flatMap((k, i) => ["--call", `${i + 2}:${call(k)}`]);
+    const out = execFileSync("node", ["apps/harness/composite_hash.mjs", CART, String(frames), "1", ...calls], { maxBuffer: 1 << 26 });
     return JSON.parse(out).samples.map((s) => s.hash.slice(0, 16));
 }
 
@@ -60,6 +72,17 @@ const runs = {
     refused: run(["h", "3", "u", "u", "u", "i", "i", "i", "o", "o", "o", "4", "p"]),
     refused_ref: run(["h", "3", "u", "u", "u", "i", "i", "i", "o", "o", "o", "4"]),
 };
+const B4 = [...KINDS4, "h"]; // four planes of four kinds, HUD off
+const B2 = ["2", "i", "h"]; // NORM under OVER (the top plane: what it blends shows), HUD off
+const blends = {
+    c_alpha: runc(B2),
+    c_add: runc([...B2, "t"]), // plane 1 (OVER) ADD
+    c_sub: runc([...B2, "t", "t"]),
+    c_mul: runc([...B2, "t", "t", "t"]),
+    c_tc_add: runc([...B4, "j"]), // plane 3 (TCF) ADD over the three below
+    c_key: runc([...B4, "k"]),
+};
+const planesSub = run([...B2, "t", "t"]), planesAlpha = run(B2), planesKey = run([...B4, "k"]), planes4 = run(B4);
 
 console.log("planes_lab_check:");
 ok(allSame(runs.static), "STATIC, HUD on: every frame identical");
@@ -78,7 +101,13 @@ ok(runs.copper_over.join() === runs.hbl_over.join(), "COPPER list = CPU HBL hand
 ok(runs.copper[30] !== runs.copper_over[30], "the overscan raster differs from the window's");
 ok(runs.refused.join() === runs.refused_ref.join(), "three TC FULL + an overscan refused (no trap, the planes unchanged)");
 
-const pins = Object.fromEntries(Object.entries(runs).map(([k, h]) => [k, [h[10], h[30], h[44]]]));
+const cb = Object.values(blends).map((h) => h[30]);
+ok(new Set(cb).size === cb.length, "ALPHA, ADD, SUB, MUL, a TC plane's ADD and the key: six different pictures");
+ok(planesSub.join() === planesAlpha.join(), "a blend mode moves no plane's pixels (only the picture)");
+ok(planesKey[30] !== planes4[30], "the true-colour key does (its pixels go transparent)");
+ok(allSame(blends.c_mul), "STATIC under MUL: every picture identical");
+
+const pins = Object.fromEntries(Object.entries({ ...runs, ...blends }).map(([k, h]) => [k, [h[10], h[30], h[44]]]));
 if (BLESS && !BREAK) {
     writeFileSync(PIN, JSON.stringify(pins, null, 1) + "\n");
     console.log(`planes_lab_check: blessed ${PIN}`);

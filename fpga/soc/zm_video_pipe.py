@@ -74,15 +74,18 @@ class ZMVideo(ZMVideoCSRs, LiteXModule):
         probe: bool = False,
         tube: int = TUBE_BROWSER,
         overlap: int = 0,
+        blend: bool = False,
     ) -> None:
         """probe: the read path's debug probe (soc/zm_hp_probe.py, with `hp`); off unless a
         board-debug build asks (soc/zm_z7.py --hp-probe): it is ~100 LUT and 512 FF.
         tube: the colour behind every plane (TUBE_BROWSER, or TUBE_BOARD).
         overlap: zm_video_comp.v's OVERLAP (PEREGRINE's overlapped pass, R85); 0 = KESTREL's RTL,
-        and then no parameter is written at all, so KESTREL's generated Verilog does not move."""
+        and then no parameter is written at all, so KESTREL's generated Verilog does not move.
+        blend: zm_video_comp.v's BLEND (the blend modes + true-colour key, HW 1.22.0, R1); off = KESTREL's
+        RTL, again with no parameter written."""
         if overlap not in OVERLAPS:
             raise ValueError(f"overlap {overlap}: one of {OVERLAPS}")
-        self.tube, self.overlap = tube, overlap
+        self.tube, self.overlap, self.blend = tube, overlap, blend
         self.bus = wishbone.Interface(data_width=32)
         self.drained = Signal()  # the SoC: no CPU store is still on its way to the snoop
         self._csrs()
@@ -102,6 +105,7 @@ class ZMVideo(ZMVideoCSRs, LiteXModule):
     ) -> None:
         cd_pix, cd_pix5x, cd_comp = cds
         params: dict[str, int] = {"p_TUBE": self.tube} | ({"p_OVERLAP": self.overlap} if self.overlap else {})
+        params |= {"p_BLEND": 1} if self.blend else {}
         self.specials += Instance("zm_video_out", **params, **self._out_ports(p, cd_pix, cd_comp))
         # GLASS HOOK (docs/hardware/FPGA_GLASS.md): the OSD sits on the finished picture,
         # between the scanout and DVI, so it never touches the machine's pixels.

@@ -86,6 +86,13 @@ void zm_f64_check(void) {
 #define F64_PROBE_TRAP(cause) 0
 #endif
 
+/* The same for ZM-X v3 (PEREGRINE's RGB565 ops): 0 on a core without them. */
+int zm_zmx3_probe(void) {
+    uint32_t before = zm_zmx_emulated, a = 0x00100010u, b = 0x00100010u, r;
+    __asm__ volatile(".insn r CUSTOM_0, 0, 12, %0, %1, %2" : "=r"(r) : "r"(a), "r"(b)); /* zm.add565s */
+    return r == 0x001F001Fu && zm_zmx_emulated == before;
+}
+
 void zm_trap(uint32_t* regs) {
     uint32_t cause = CSRR(mcause), epc = CSRR(mepc);
     uint32_t insn = *(const uint32_t*)epc; /* no C extension: every insn is aligned */
