@@ -50,5 +50,12 @@
     "catch": "tutorial",
     "fuse": true,
     "lazy_gw": 1
+  },
+  {
+    "id": "ovl_mix_pass_gated",
+    "file": "zm_video_comp.v",
+    "old": "{1'b0, cmd_op != 3'd1}",
+    "new": "{1'b0, 1'b0}",
+    "catch": "dhs_0pxl0reg"
   }
 ]

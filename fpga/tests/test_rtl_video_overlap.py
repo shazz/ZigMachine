@@ -95,6 +95,18 @@ def test_an_overlapped_group_costs_fewer_clocks(tb: Path, key: str) -> None:
     assert _clocks(new.stdout) < 0.8 * _clocks(old.stdout)
 
 
+def test_a_frame_with_no_plane_costs_no_more_than_on_kestrels_rtl(tb: Path) -> None:
+    """dhs_0pxl0reg enables no plane (its picture is BEAM colour 0 per line): BG + MIX passes, which
+    OVERLAP leaves exactly as they were. Same pixels, and not one clock more (the board's p0 regression
+    of 28 Nov was the planner's, cycles/vdirty.h vd_untimed, not the RTL's)."""
+    d, frames, _ = rv._source("dhs_0pxl0reg")
+    old = video_rtl.replay(video_rtl.build_tb(), d, frames, timing=rv.HP_LATENCY, fuse=True)
+    new = video_rtl.replay(tb, d, frames, timing=rv.HP_LATENCY, fuse=True)
+    _ok(old, frames)
+    _ok(new, frames)
+    assert "planes 0 " in new.stdout and _clocks(new.stdout) <= _clocks(old.stdout)
+
+
 @pytest.fixture(scope="session")
 def out_tb() -> Path:
     video_dump.memmap_header()
