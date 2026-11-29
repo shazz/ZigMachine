@@ -15,6 +15,8 @@
 //   +28 rw what CHISEL's window answers at its CYCLES word (0x91000060); the window reads 0 else
 //   +32 r  data-bus writes so far             +36 r  data-bus read accesses (line refills) so far
 //   +40 r  data-bus read beats so far
+//   +44 r  read beats of +24 so far           +48 r  read beats of +28 so far (tests/f64/bus.c: an IO
+//          load touches its own word only, never the other half of a 64-bit D$ word)
 // Prints REPORT lines, then "EXIT <code> CYCLES <n>"; exits with the program's code (2 on a timeout).
 #include <cstdint>
 #include <cstdio>
@@ -33,7 +35,7 @@ constexpr uint32_t kRam = 0x40000000, kRamSize = 4u << 20, kDev = 0xf0000000;
 const uint64_t kTimeout = std::getenv("ZM_TB_CYCLES") ? std::strtoull(std::getenv("ZM_TB_CYCLES"), nullptr, 0) : 4000000;
 
 std::vector<uint8_t> ram(kRamSize);
-uint64_t cycle = 0, watched = 0, writes = 0, reads = 0, beats = 0;
+uint64_t cycle = 0, watched = 0, writes = 0, reads = 0, beats = 0, dev_reads[2] = {0, 0};
 uint32_t watch = 1;  // no line: lines are 32-byte aligned
 uint32_t dev_word = 0, win_cycles = 0, store_wait = 0, read_wait = 0;
 int exit_code = -1;
@@ -76,8 +78,11 @@ void blit(uint32_t desc) {  // the rect, straight into RAM: the core's cache nev
 uint32_t read(uint32_t a) {
     if (a == kDev + 4) return (uint32_t)cycle;
     if (a == kDev + 20) return (uint32_t)watched;
-    if (a == kDev + 24) return dev_word;
-    if (a == kDev + 28 || a == 0x91000060u) return win_cycles;
+    if (a == kDev + 44) return (uint32_t)dev_reads[0];
+    if (a == kDev + 48) return (uint32_t)dev_reads[1];
+    if (a == kDev + 24) return dev_reads[0]++, dev_word;
+    if (a == kDev + 28) return dev_reads[1]++, win_cycles;
+    if (a == 0x91000060u) return win_cycles;
     if (a == kDev + 32) return (uint32_t)writes;
     if (a == kDev + 36) return (uint32_t)reads;
     if (a == kDev + 40) return (uint32_t)beats;

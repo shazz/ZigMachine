@@ -10,7 +10,8 @@
 # before the I$ (fmax, fpga/README.md "Timing under openXC7"); `nopred` / `dynpred`
 # replace the static branch prediction by none / a dynamic target predictor
 # (`make -C fpga vexgen-board` makes the board core and its `nopred` twin); `h8` sets
-# the dynamic predictor's BTB to 256 entries (TIMING_FABLE.md pass 3); `fpu` adds RV32F;
+# the dynamic predictor's BTB to 256 entries (TIMING_FABLE.md pass 3); `fpu` adds RV32F; `double` adds RV32F
+# and RV32D (PEREGRINE only: a 64-bit D$ behind a 32-bit Wishbone, vexgen/src/main/scala/zm/ZmDBus64.scala);
 # `snd` prefixes every module ZmSnd_ (the sound CPU next to the cart CPU in one SoC:
 # docs/hardware/FPGA_SOUND_CPU.md), so the two netlists' VexRiscv/DataCache/InstructionCache never clash;
 # `nodiv` drops the divider (Zmmul: DIV/REM trap, so the firmware is built -march=rv32i_zmmul);
@@ -41,6 +42,8 @@ for spec in "$@"; do
             dynpred) opts+=" --prediction DYNAMIC_TARGET" ;;
             h8) opts+=" --historyRamSizeLog2 8" ;;
             fpu) opts+=" --fpu" ;;
+            double) opts+=" --double" ;;
+            brk=*) opts+=" --brk ${f#brk=}" ;;
             snd) opts+=" --prefix ZmSnd_" ;;
             nodiv) opts+=" --noDiv" ;;
             zmx) opts+=" --zmx" ;;

@@ -1,0 +1,134 @@
+"""RV32D on PEREGRINE's cart core (vexgen `double`: FpuPlugin withDouble, a 64-bit D$ behind ZmDBus64).
+
+tests/f64/f64.c runs ~34,000 vectors on the core in Verilator (tests/tb/dcache_tb.cpp): every D op in the
+four rounding modes the host can set (RMM has no x86 twin), each result's bits and fflags against
+tests/f64/f64_ref.c, what RISC-V requires computed on the host. VexRiscv's two known deviations (the FMA is
+not fused; sign injection keeps a NaN's sign) are counted, not failed (f64.c says why that is safe). The
+three-way hash: the wasm-reachable vectors as plain C, soft-float (libgcc) and on the FPU, equal to the host's.
+tests/f64/bus.c: the 64-bit D$'s bus is the 32-bit D$'s, beat for beat (refills, IO words, stores).
+ZM_RTL_BREAK=1: a core without D, a reference broken one rule at a time, and a mutant bridge must be caught.
+
+Needs Verilator, riscv64-unknown-elf-gcc, a host cc and build/vexgen/VexRiscv_*FpuD*.v
+(make -C fpga vexgen-peregrine-f64); each part skips without them.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+FPGA = Path(__file__).resolve().parent.parent
+SRC = FPGA / "tests" / "f64"
+BUILD = FPGA / "build" / "tests" / "f64"
+VEXGEN = FPGA / "build" / "vexgen"
+TB = FPGA / "tests/tb/dcache_tb.cpp"
+D_CORES = sorted(p.stem.removeprefix("VexRiscv_") for p in VEXGEN.glob("VexRiscv_*FpuD*.v") if "Brk_" not in p.stem)
+PLAIN = "I16w2D32w4SealFpuZmx2E"  # improvement 3's core: the f32 FPU, no D
+MUTANTS = ["wide_one_beat", "halves_swapped", "io_both_words"]  # ZmDBus64's break_ names
+# sign injections of a NaN rs1 whose b would change its sign (f64_gen.c's 3 NaN edges): FpuCore keeps it
+SGNJ_NAN_SIGN_KEPT = 96
+TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc", "cc") if shutil.which(t) is None]
+D_ARCH = ["-march=rv32imfd_zicsr", "-mabi=ilp32f"]  # PEREGRINE's image ABI (docs/project/DECISIONS.md 2026-11-28)
+
+
+def _tb(name: str) -> Path:
+    netlist = VEXGEN / f"VexRiscv_{name}.v"
+    if TOOLS or not netlist.exists():
+        pytest.skip(f"needs {', '.join(TOOLS) or netlist}")
+    obj = BUILD / f"obj_{name}"
+    exe = obj / "dcache_tb"
+    if exe.exists() and exe.stat().st_mtime > max(netlist.stat().st_mtime, TB.stat().st_mtime):
+        return exe
+    obj.mkdir(parents=True, exist_ok=True)
+    cmd = ["verilator", "--cc", "--exe", "--build", "-j", "4", "-O2", "-Wno-fatal", "-Wno-lint", "-Wno-style"]
+    cmd += ["--top-module", "VexRiscv", f"-I{FPGA / 'rtl/seal'}", "--Mdir", str(obj), "-o", "dcache_tb"]
+    cmd += [str(netlist), str(FPGA / "rtl/seal/zm_seal.v"), str(TB)]
+    subprocess.run(cmd, check=True, capture_output=True)
+    return exe
+
+
+def _table(brk: int = 0) -> Path:
+    """The vectors, from the host reference (ZM_F64_BREAK=brk breaks one of its rules)."""
+    out = BUILD / f"ref{brk}"
+    out.mkdir(parents=True, exist_ok=True)
+    gen = out / "f64_gen"
+    cmd = ["cc", "-O0", "-frounding-math", "-fsignaling-nans", "-std=c11", f"-DZM_F64_BREAK={brk}"]
+    subprocess.run([*cmd, "-o", str(gen), str(SRC / "f64_gen.c"), str(SRC / "f64_ref.c"), "-lm"], check=True)
+    subprocess.run([str(gen), str(out / "f64_tab.h")], check=True)
+    return out
+
+
+def _elf(name: str, src: str, inc: Path, arch: list[str], defs: tuple[str, ...] = ()) -> Path:
+    elf = BUILD / f"{name}.elf"
+    cmd = ["riscv64-unknown-elf-gcc", *arch, "-O2", "-nostdlib", "-ffreestanding", "-ffp-contract=off", *defs]
+    cmd += [f"-I{SRC}", f"-I{inc}", "-T", str(SRC / "link.ld"), str(FPGA / "tests/zmx/start.S"), str(SRC / src)]
+    subprocess.run([*cmd, "-lgcc", "-Wl,--no-warn-rwx-segments", "-o", str(elf)], check=True, capture_output=True)
+    return elf
+
+
+def _run(tb: Path, elf: Path) -> tuple[int, list[int], str]:
+    env = {**os.environ, "ZM_TB_CYCLES": "200000000"}
+    r = subprocess.run([str(tb), str(elf)], capture_output=True, text=True, timeout=900, check=False, env=env)
+    return r.returncode, [int(v) for v in re.findall(r"^REPORT (\d+)$", r.stdout, re.MULTILINE)], r.stdout
+
+
+def _hash(table: Path) -> int:
+    return int(re.search(r"#define HASH3 (\d+)u", (table / "f64_tab.h").read_text()).group(1))
+
+
+@pytest.mark.parametrize("core", D_CORES or ["(no FpuD netlist)"])
+def test_every_d_op_matches_the_reference(core: str) -> None:
+    table = _table()
+    code, rep, out = _run(_tb(core), _elf("f64_d", "f64.c", table, D_ARCH))
+    n, bad, dev_fma, dev_sgnj, h, traps = rep[0], *rep[-5:]
+    assert code == 0 and bad == 0, f"{bad} of {n} vectors wrong, first rows {rep[1:-5][:40]}\n{out[-2000:]}"
+    assert n > 30000 and traps == 0 and h == _hash(table)
+    assert dev_fma < 1000 and dev_sgnj == SGNJ_NAN_SIGN_KEPT, (dev_fma, dev_sgnj)
+
+
+@pytest.mark.parametrize("core", D_CORES or ["(no FpuD netlist)"])
+def test_soft_float_hashes_as_the_fpu_and_the_host(core: str) -> None:
+    table = _table()
+    code, rep, out = _run(_tb(core), _elf("f64_soft", "f64.c", table, ["-march=rv32im_zicsr", "-mabi=ilp32"], ("-DF64_SOFT",)))
+    assert code == 0 and rep[-2] == _hash(table), out
+
+
+@pytest.mark.parametrize("core", D_CORES or ["(no FpuD netlist)"])
+def test_the_d_bus_is_the_32_bit_bus(core: str) -> None:
+    code, rep, out = _run(_tb(core), _elf("bus_d", "bus.c", BUILD, D_ARCH, ("-DBUS_D",)))
+    assert code == 0, f"{code} checks failed: {rep}\n{out}"
+    plain, rep_plain, _ = _run(_tb(PLAIN), _elf("bus", "bus.c", BUILD, ["-march=rv32imf_zicsr", "-mabi=ilp32f"]))
+    assert plain == 0 and rep_plain == rep[: len(rep_plain)], (rep_plain, rep)  # the f32 core's shape, value for value
+
+
+_BREAK = pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")
+
+
+@_BREAK
+def test_a_core_without_d_fails() -> None:
+    code, rep, out = _run(_tb(PLAIN), _elf("f64_d", "f64.c", _table(), D_ARCH))
+    assert code == 1 and rep[-1] > 0, f"a core without D passed: the test proves nothing\n{out[-1000:]}"
+
+
+@_BREAK
+@pytest.mark.parametrize("brk", [1, 2, 3], ids=["min_signed_zero", "rup_as_rne", "cvt_nan_indefinite"])
+def test_a_broken_reference_is_caught(brk: int) -> None:
+    if not D_CORES:
+        pytest.skip("needs a FpuD netlist")
+    code, rep, _ = _run(_tb(D_CORES[0]), _elf(f"f64_brk{brk}", "f64.c", _table(brk), D_ARCH))
+    assert code == 1 and rep[-5] > 0, f"reference break {brk} went unnoticed"
+
+
+@_BREAK
+@pytest.mark.parametrize("mut", MUTANTS)
+def test_a_broken_bridge_is_caught(mut: str) -> None:
+    name = f"I16w2D32w4SealFpuDZmx2EBrk_{mut}"
+    if not (VEXGEN / f"VexRiscv_{name}.v").exists():
+        spec = f"{name}:16384:2:32768:4:seal,double,zmxearly,zmx2,brk={mut}"
+        subprocess.run([str(FPGA / "vexgen/gen.sh"), spec], check=True, capture_output=True)
+    code, rep, out = _run(_tb(name), _elf("bus_d", "bus.c", BUILD, D_ARCH, ("-DBUS_D",)))
+    code2, rep2, _ = _run(_tb(name), _elf("f64_d", "f64.c", _table(), D_ARCH))
+    assert code != 0 or code2 != 0, f"bridge mutant {mut} went unnoticed: bus {rep}, f64 {rep2[-5:]}"

@@ -26,6 +26,8 @@ case class ZmArgs(
     prediction: String = "STATIC", // NONE | STATIC | DYNAMIC_TARGET (fpga/README.md "Timing under openXC7")
     historyRamSizeLog2: Int = 10, // DYNAMIC_TARGET's BTB: 2^n entries (TIMING_FABLE.md pass 3: 8 routes)
     fpu: Boolean = false, // RV32F, single precision only (fpga/CYCLES.md "f32 FPU")
+    double: Boolean = false, // RV32D too (PEREGRINE only): a 64-bit D$ behind ZmDBus64's 32-bit Wishbone
+    brk: String = "", // a ZmDBus64 break-test mutant (tests/test_f64.py, ZM_RTL_BREAK=1), never a release core
     prefix: String = "", // prepended to every module name: a second core in the same SoC (the sound CPU)
     noDiv: Boolean = false, // Zmmul: MUL/MULH only, DIV/REM trap (the sound CPU: docs/hardware/FPGA_SOUND_CPU.md)
     zmx: Boolean = false, // ZM-X v1 custom ops (docs/hardware/studies/KESTREL_NEXT_ISA.md): ZmXPlugin + ZmMulPlugin's mulsh
@@ -50,6 +52,8 @@ object GenZm {
       opt[String]("prediction").action((v, c) => c.copy(prediction = v))
       opt[Int]("historyRamSizeLog2").action((v, c) => c.copy(historyRamSizeLog2 = v))
       opt[Unit]("fpu").action((_, c) => c.copy(fpu = true))
+      opt[Unit]("double").action((_, c) => c.copy(fpu = true, double = true))
+      opt[String]("brk").action((v, c) => c.copy(brk = v))
       opt[String]("prefix").action((v, c) => c.copy(prefix = v))
       opt[Unit]("noDiv").action((_, c) => c.copy(noDiv = true))
       opt[Unit]("zmx").action((_, c) => c.copy(zmx = true))
@@ -97,12 +101,14 @@ object GenZm {
     relaxedMemoryTranslationRegister = false,
     config = new DataCacheConfig(
       cacheSize = a.dCacheSize, bytePerLine = 32, wayCount = a.dWays, addressWidth = 32,
-      cpuDataWidth = 32, memDataWidth = 32, catchAccessError = true, catchIllegal = true,
+      cpuDataWidth = dWidth(a), memDataWidth = dWidth(a), catchAccessError = true, catchIllegal = true,
       catchUnaligned = true, withLrSc = false, withAmo = false, earlyWaysHits = true
     ),
     memoryTranslatorPortConfig = null,
     csrInfo = true
   )
+
+  def dWidth(a: ZmArgs): Int = if (a.double) 64 else 32
 
   // --seal (rtl/seal/README.md): U-mode, illegal CSR/xRET from U trapped,
   // mscratch for the trap handler's stack swap, and the window translator.
@@ -111,11 +117,11 @@ object GenZm {
     if (a.seal) small.copy(userGen = true, catchIllegalAccess = true, mscratchGen = true) else small
   }
 
-  // RV32F only (no D): a 25x18 DSP48E1 takes a 24 x 17 unsigned mantissa product, so the
-  // multiplier is split in two DSPs a mantissa; the register file is synchronous (BRAM).
+  // RV32F (and D with --double): a 25x18 DSP48E1 takes a 24 x 17 unsigned mantissa product, so the
+  // multiplier is split in two DSPs a single mantissa (3 x 4 tiles a double); the register file is synchronous (BRAM).
   def fpuPlugin(a: ZmArgs): List[Plugin[VexRiscv]] =
     if (!a.fpu) Nil
-    else List(new FpuPlugin(externalFpu = false, p = FpuParameter(withDouble = false, mulWidthA = 24, mulWidthB = 17)))
+    else List(new FpuPlugin(externalFpu = false, p = FpuParameter(withDouble = a.double, mulWidthA = 24, mulWidthB = 17)))
 
   def translator(a: ZmArgs): Plugin[VexRiscv] =
     if (a.seal) new ZmSealPlugin(ioRange = _.msb) else new StaticMemoryTranslatorPlugin(ioRange = _.msb)
@@ -164,7 +170,8 @@ object GenZm {
             spinal.lib.master(p.iBus.toWishbone()).setName("iBusWishbone")
           case p: DBusCachedPlugin =>
             p.dBus.setAsDirectionLess()
-            spinal.lib.master(p.dBus.toWishbone()).setName("dBusWishbone")
+            val wb = if (a.double) ZmDBus64.toWishbone32(p.dBus, a.brk) else p.dBus.toWishbone()
+            spinal.lib.master(wb).setName("dBusWishbone")
           case _ =>
         }
       }
