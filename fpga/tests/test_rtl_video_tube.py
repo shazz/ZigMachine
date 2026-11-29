@@ -120,8 +120,8 @@ def test_the_board_picture_on_the_wire_is_black(board_out_tb: Path) -> None:
 # The parameter dropped on its way down (the board's SoC sets it on zm_video_out). With the
 # defaults black too, only a grey build shows the drop: the mixer then folds over black.
 MUTANTS = [
-    ("tube_not_into_mix", "zm_video_comp.v", "zm_video_mix #(.TUBE(TUBE)) u_mix", "zm_video_mix u_mix", False),
-    ("tube_not_into_comp", "zm_video_out.v", "zm_video_comp #(.TUBE(TUBE)) u_comp", "zm_video_comp u_comp", True),
+    ("tube_not_into_mix", "zm_video_comp.v", "zm_video_mix #(.TUBE(TUBE), .GATE(", "zm_video_mix #(.GATE(", False),
+    ("tube_not_into_comp", "zm_video_out.v", "zm_video_comp #(.TUBE(TUBE), .OVERLAP(", "zm_video_comp #(.OVERLAP(", True),
 ]
 
 
