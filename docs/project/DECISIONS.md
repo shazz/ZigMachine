@@ -2411,3 +2411,29 @@ core regenerates byte for byte (ZmXPlugin is untouched) and its release gateware
 paths (prototypes/peregrine_day1/ziggy/kestrel_identity/). A v2 op in a cart costs a ROM call on KESTREL (slower than
 the cart's own scalar code, as v1 without ZM_ZMX was), so carts shared by both boards should keep v2 behind a
 per-cart knob until the capability word is wired on the board. Each new op needs its RTL test, twin and rom_abi pin.
+
+## 2026-11-28 — PEREGRINE's f64 ABI: RV32D inside, ilp32f at every boundary
+
+**Status:** accepted (R85 improvement 5; PEREGRINE only, docs/hardware/boards/PEREGRINE.md "f64 on ZIGGY")
+**Context:** PEREGRINE's ZIGGY can have VexRiscv's RV32D (vexgen `double`, ZmDBus64.scala's 32-bit bus behind a
+64-bit D$). Its images need -march=rv32imfd; the choice is the float ABI. KESTREL's FPU images are ilp32f, and
+the system table passes doubles (`floor`, `ceil`, `trunc`, `nearbyint`, `sqrt`, `fabs`, `host_to_i32`, env
+imports with f64 parameters): ilp32f passes a double in a0/a1, ilp32d in fa0. Every SDK cart (C, Rust, Zig via
+sdk/build_cart.zig, CART_RTLIB for rv32imf/ilp32f) and native cart is built for KESTREL's ABI.
+**Decision:** ZM_FPU=2 (cycles/cycles.mk `alignedd`) = `-march=rv32imfd -mabi=ilp32f`, linked with picolibc's
+rv32imf/ilp32f multilib. f64 arithmetic, compares, conversions and sqrt are the FPU's (GCC inlines them); the
+calling convention is KESTREL's, so every cart image built for KESTREL's FPU binds a ZM_FPU=2 system unchanged,
+and a ZM_FPU=2 cart binds KESTREL's system's table. The failure that is left is loud: a ZM_FPU=2 image on a core
+without D prints `ZM F64 0` and stops (trap.c `zm_f64_check`) before any D instruction could die unnamed.
+Measured in the core testbench (tests/f64/bench.c, cycles): a call passing and returning one double costs 69.1
+(ilp32f) against 25.0 (ilp32d), and the D chains are the same under both (add 9.0, mul 10.0, div 34.9, sqrt 60.9).
+**Alternatives considered:** ilp32d with every object rebuilt: ~44 cycles less a double crossing a call, but a
+KESTREL-built cart on a PEREGRINE system (or the reverse) passes doubles in the wrong registers, silently; it
+would need a header ABI tag and a refusal, and two cart images per cart for the SDK. Soft ABI (ilp32) with D
+inside: floats cross in integer registers too, unlike KESTREL's FPU images. Emulating D on KESTREL in trap.c: no
+64-bit FP registers to hold the state.
+**Consequences:** f64 parameters of non-inlined functions go through memory (fsd + lw/lw and back: ~22 cycles a
+double); wasm2c's f64 loads and stores go through the stack as two words (zm_variant.h, ~19 cycles; a typed f64
+access path is a follow-up). picolibc's double libm (floor ...) stays its integer code. If PEREGRINE ever gets its
+own cart images only, ilp32d can be revisited with the tag. VexRiscv's FMA is not fused and sign injection keeps a
+NaN's sign (tests/f64/f64.c): -ffp-contract=off stays, and wasm has no fma.
