@@ -49,7 +49,9 @@ m.hwInit();
 const base = m.hwVideoBase(), u8 = new Uint8Array(memory.buffer), dv = new DataView(memory.buffer);
 const REG_BLEND = 0x02, REG_FB_MODE = 0x54, REG_FB_STRIDE = 0x34, REG_FB_BASE = 0x44, OFF_PAL = 0x100;
 const fbBase = (p) => dv.getUint32(base + REG_FB_BASE + 4 * p, true);
-// plane 0 normal, plane 1 fullscreen (stride 400, the whole raster); palettes of every alpha
+// an opaque, non-black BACKGROUND: the borders a window plane only carries must stay ALPHA (SUB / MUL there
+// would darken them); plane 0 normal, plane 1 fullscreen (stride 400, the whole raster); palettes of every alpha
+dv.setUint32(base + 0x04, 0xff4080c0, true);
 dv.setUint16(base + REG_FB_STRIDE + 2, 400, true);
 u8[base + REG_FB_MODE + 1] = 1;
 for (let p = 0; p < 2; p++) for (let i = 0; i < 256; i++) dv.setUint32(base + OFF_PAL + p * 1024 + 4 * i, (i << 24) | ((i * 37 + p * 91) & 0xffffff), true);
