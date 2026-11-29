@@ -37,7 +37,7 @@ pub fn mulName() []const u8 {
 }
 
 pub fn knobs(d: anytype) bench.Knobs {
-    return .{ .track = trackName(d), .r = d.r, .cpu = d.p.cpu_fill, .mul = mulName() };
+    return .{ .track = trackName(d), .r = d.r, .cpu = d.p.cpu_fill, .mul = mulName(), .poly = d.p.ran_poly };
 }
 
 fn povName(d: anytype) []const u8 {
@@ -74,7 +74,7 @@ pub fn finish(d: anytype, zigos: *zg.ZigOS, fb: *zg.LogicalFB, c: bench.Counts) 
     const racing = d.game.mode != .off and d.pose == null;
     const picture = racing and hudpic.shows(d.game.mode == .race or !hudpic.break_bench, d.game.s.fsm.state); // the HUD over the picture: a race and (board batch) the x bench
     var bo: [48]u8 = undefined;
-    const state = if (@import("prof.zig").shown()) @import("prof.zig").line(&bo) else @import("osdline.zig").line(&bo, .{ .cpu = d.p.cpu_fill, .r = d.r, .pov = povName(d), .music = d.audio.player.on });
+    const state = if (@import("prof.zig").shown()) @import("prof.zig").line(&bo) else @import("osdline.zig").line(&bo, .{ .cpu = d.p.cpu_fill, .poly = d.p.ran_poly, .r = d.r, .pov = povName(d), .music = d.audio.player.on });
     d.hud.draw(zigos, fb, d.back, .{
         .track = trackName(d), .shade = project.TAGS[project.shade], .shadow = if (shadow.fake) "/DITHER" else "", .r = d.r, .cpu = d.p.cpu_fill, .mul = mulName(), .decals = d.decals,
         .pov = povName(d), .polys = c.polys, .spans = c.spans, .osd = d.osd,

@@ -32,10 +32,13 @@ texture as per-span `u0, v0`) need no CPU edge walk.
   polygon records in cart RAM; `zm_blit_tpoly` streams them from the list FIFO into `zm_blit_poly`, whose spans
   drive the AFFINE walker (`zm_blit_tex`) with the texel `(colour, 0)`. One CHISEL op replaces the racer's CPU edge
   walk and its span records.
-- **KESTREL unchanged**: `zm_blit` parameter `POLY` (SocParams `chisel_poly`, preset `PEREGRINE_SYS111_POLY`);
-  without it the LiteX instance gets no parameter, and KESTREL's generated gateware is identical before and after
-  (`.v` modulo LiteX's hierarchy comment order, `.xdc`/`.ys`/build script byte for byte). POLY = 0 synthesises to
-  4,255 LUT / 2,883 FF (was 4,257 / 2,883: the same logic re-optimised) and runs every existing CHISEL script.
+- **KESTREL: the same logic, not a byte-identical netlist.** `zm_blit` parameter `POLY` (SocParams `chisel_poly`,
+  preset `PEREGRINE_SYS111_POLY`); without it the LiteX instance gets no parameter, so the SoC plumbing adds
+  nothing (KESTREL's generated `.xdc`/`.ys`/build script byte for byte, the `.v` modulo LiteX's hierarchy comment
+  order; both generated with the new RTL). The RTL itself changed (two new files in the blitter list, POLY paths
+  tied to constant 0, the start bit masked): POLY = 0 synthesises to 4,255 LUT / 2,883 FF (b59cc2ff: 4,257 / 2,883),
+  and the POLY = 0 testbench runs every pre-POLY CHISEL script against the machine. Equivalent by test, not by
+  netlist.
 - **Cost** (OOC xc7z020, 9 ns, placed and routed): CHISEL POLY = 0 **4,114 LUT / 2,885 FF / 0.5 BRAM / 24 DSP,
   WNS +0.542**; POLY = 1 **5,040 LUT / 3,583 FF / 0.5 BRAM / 29 DSP, WNS +0.393** (the worst path is TRIANGLE's,
   not POLY's): **+926 LUT, +698 FF, +5 DSP** for the op.
@@ -46,6 +49,14 @@ texture as per-span `u0, v0`) need no CPU edge walk.
   pins) and in a race frame with the pack, capabilities off falls back to AFFINE; `test_rtl_blitter.py` with a
   POLY script (600 ops, 300 POLY) RTL = machine in its fast, random and deep memories, POLY's 6 mutants, each caught (three first tries were equivalent and replaced: the walker already skips rows outside the clip, the generator already ends spans at the clip's right edge, and the start is gated on the count), the
   POLY = 0 build on every other script; `test_rtl_polyspan.py` as in step 1.
+- **What F becomes [e]** (not measured: no board run with POLY yet). The city at R 8 (frame_cost's CSV: 827
+  polygons, 13,629 spans, 177,274 pixels) cost F = 1.47 Mc on the board with AFFINE, of which 1.39 Mc was the CPU
+  walk. With POLY the CPU writes 11 words a polygon (~0.03 Mc) and waits at the fill's last sync, so F is CHISEL's
+  time: the setup (~180 clocks a polygon: ~0.15 M) overlaps the walker, which draws at about 4 clocks a pixel
+  (zm_blit_tfetch's figure for the pixel unit: ~0.71 M) plus 3 clocks a span (~0.04 M). **F(POLY) ~0.7-1.0 Mc
+  against 1.47**, a saving of ~0.5-0.8 Mc (~15-20 % of the city's frame). The fill then becomes CHISEL's
+  pixel rate, not setup: the next lever is the pixel path (its DDR writes), which is where phase A's on-chip
+  memories come in.
 - **Why opt-in, not the racer's default yet**: the board firmware does not clear capability bits (ABI_RULES §5:
   every board reports every bit), so a KESTREL card would think it has POLY and draw nothing; and POLY cannot hand
   back the span and pixel counts the bench's CSV reports. Both are one line each once `fpga/cycles/bcaps.c`

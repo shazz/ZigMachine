@@ -24,7 +24,8 @@ const errors = [];
 const fail = (m) => errors.push(m);
 
 async function boot(caps) {
-    const S = await bootObj("site/carts/demo-racer.wasm", () => {}, diskHook());
+    const log = [];
+    const S = await bootObj("site/carts/demo-racer.wasm", (l) => log.push(l), diskHook());
     if (caps !== undefined) S.machine.hwSetCaps(caps);
     key(S, "5"); // racer_headless.mjs's pins are at R = 5
     const view = () => {
@@ -34,7 +35,9 @@ async function boot(caps) {
     };
     const lastOp = () => new Uint8Array(S.memory.buffer, S.machine.hwVideoBase() + OFF_BLIT, 1)[0];
     const run = (n) => { for (let i = 0; i < n; i++) S.frame(); };
-    return { S, view, lastOp, run };
+    /** The fill path the cart reports (racer,csv: "cpu", "affine" or "poly"), after a 32-frame window. */
+    const fill = () => { run(34); const l = log.filter((x) => x.startsWith("racer,csv,")).pop(); return l ? l.split(",")[5] : null; };
+    return { S, view, lastOp, run, fill };
 }
 const rows = (px) => px.subarray(Y0 * W, Y1 * W);
 const hash = (px) => createHash("sha256").update(rows(px)).digest("hex").slice(0, 16);
@@ -49,7 +52,11 @@ function pose(B, k) {
 
 async function poses(track) {
     const B = await boot();
-    if (track === "city") key(B.S, "t");
+    if (track === "city") { // key / first, then the track: the records' RAM carved before the switch must still serve
+        key(B.S, "/");
+        key(B.S, "t");
+        key(B.S, "/");
+    }
     if (BREAK) key(B.S, "?");
     for (let k = 0; k < 8; k++) {
         key(B.S, "f"); // CPU
@@ -58,6 +65,7 @@ async function poses(track) {
         key(B.S, "/"); // POLY
         const p = pose(B, k);
         if (B.lastOp() !== 8) fail(`${track} pose ${k}: the frame's last CHISEL op is ${B.lastOp()}, not POLY (8)`);
+        if (k === 0 && B.fill() !== "poly") fail(`${track}: the CSV does not report the POLY path`);
         key(B.S, "/");
         const d = diff(p, cpu);
         if (d) fail(`${track} pose ${"ABCDEFGH"[k]}: POLY differs from the CPU fill in ${d} pixels`);
@@ -65,6 +73,7 @@ async function poses(track) {
     }
     const a = pose(B, 3);
     if (B.lastOp() !== 6 && B.lastOp() !== 0) fail(`${track}: key / off, the last op is ${B.lastOp()}, not AFFINE`);
+    if (hash(a) !== PINS[track][3]) fail(`${track}: AFFINE after POLY ${hash(a)} != pin ${PINS[track][3]}`);
     return a;
 }
 
@@ -98,6 +107,7 @@ async function capsOff() {
     key(B.S, "/");
     const off = pose(B, 3);
     if (B.lastOp() === 8) fail("capabilities off: key / still drew with POLY");
+    if (B.fill() !== "affine") fail("capabilities off: the CSV does not report the AFFINE fallback");
     if (hash(off) !== PINS.oval[3]) fail(`capabilities off: the view ${hash(off)} != pin ${PINS.oval[3]}`);
 }
 

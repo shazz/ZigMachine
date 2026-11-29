@@ -14,7 +14,7 @@ const project = @import("project.zig");
 const rules = @import("rules.zig");
 const shadow = @import("shadow.zig");
 
-pub const Toggles = struct { cpu: bool, r: u32, pov: []const u8, music: bool };
+pub const Toggles = struct { cpu: bool, r: u32, pov: []const u8, music: bool, poly: bool = false };
 
 const SHADES = [_][]const u8{ "FL", "LI", "SO" };
 
@@ -38,7 +38,7 @@ pub fn line(buf: []u8, t: Toggles) []const u8 {
     const phys = if (arcade.model == .arcade) "ARC" else "CLA";
     const pov = t.pov[0..@min(t.pov.len, 3)];
     return std.fmt.bufPrint(buf, "{s} {s} {s} {s} H{d} R{d} {s}{c} {s} M{d} L{d}{s}{s}", .{
-        if (t.cpu) "CPU" else "AFF",   mul,          shade,                                    shadowTag(),
+        if (t.cpu) "CPU" else if (t.poly) "POL" else "AFF",   mul,          shade,                                    shadowTag(),
         @intFromBool(haze.on),         t.r,          phys,                                     params.CLASSES[arcade.class].name[0],
         pov,                           @intFromBool(t.music), rules.race_laps, hideTag(), @import("carlod.zig").tag(&lod_buf),
     }) catch "";

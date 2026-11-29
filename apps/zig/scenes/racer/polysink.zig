@@ -40,6 +40,7 @@ pub const PolySink = struct {
         const r = &self.buf[self.half * PER + self.n];
         r.n = @intCast(if (break_short) xs.len - 1 else xs.len);
         r.colour = c;
+        r._pad = 0; // reserved by HW 1.21.0's record: always 0
         for (xs, ys, 0..) |x, y, k| r.v[k] = .{ x, y };
         self.n += 1;
     }
