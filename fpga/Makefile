@@ -134,6 +134,12 @@ vexgen-peregrine-f64:
 		SndNdD32Dyn8SxFpu:16384:2:32768:2:snd,nodiv,dynpred,h8,shex,fpu \
 		SndNdD16Dyn8SxFpu:16384:2:16384:2:snd,nodiv,dynpred,h8,shex,fpu
 
+# 5 + 7a in one ZIGGY (29 Nov, soc/board_soc.py PEREGRINE_ALL_F64_TC7A_SYS111): EPRF with ZM-X v3's RGB565 ops
+# (`zmx3` implies `zmx2`). Its name holds "FpuD" and "Zmx23", so tests/test_f64.py AND test_zmx3.py run it.
+.PHONY: vexgen-peregrine-f64-zmx3
+vexgen-peregrine-f64-zmx3:
+	vexgen/gen.sh I16w2D32w4SealFpuDZmx23EPRF:16384:2:32768:4:seal,double,zmxearly,zmx3,fpupipe,roundpipe,$(F64_111)
+
 # --- plan step 0b-i: the native host (host/README.md) ----------------------
 # Every module goes through wasm2c with its own -n name; the host links
 # machine + rom + one cart against one shared, bounds-checked memory.

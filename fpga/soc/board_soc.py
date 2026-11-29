@@ -188,3 +188,8 @@ PEREGRINE_ALL_BLEND_SYS111: Final = replace(PEREGRINE_ALL_SYS111, fresco_blend=T
 PEREGRINE_ALL_ZMX3_SYS111: Final = replace(PEREGRINE_ALL_SYS111, cpu_core=ziggy_core(32, 4, zmx3=True))
 # The one 7a bit (29 Nov): both halves of 7a on the 111.1 MHz combination.
 PEREGRINE_ALL_7A_SYS111: Final = replace(PEREGRINE_ALL_ZMX3_SYS111, fresco_blend=True)
+# 5 + 7a in one bit (29 Nov): PEREGRINE_ALL_F64_SYS111 (EPRF f64 ZIGGY, BARD D16 FPU, PIPE, TRI_PRE, `perf`) with
+# ZM-X v3 in the same ZIGGY (vexgen `vexgen-peregrine-f64-zmx3`) and the FRESCO blend modes. Caps 7, 8, 10; table 1.30.
+PEREGRINE_ALL_F64_TC7A_SYS111: Final = replace(
+    PEREGRINE_ALL_F64_SYS111, cpu_core="VexRiscv_I16w2D32w4SealFpuDZmx23EPRF.v", fresco_blend=True
+)
