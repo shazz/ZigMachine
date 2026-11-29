@@ -16,6 +16,7 @@
 # FpuParameter.roundPipe (vexgen/patches/fpucore_round_pipe.patch: the f64 rounding's shift count a stage early);
 # `snd` prefixes every module ZmSnd_ (the sound CPU next to the cart CPU in one SoC:
 # docs/hardware/FPGA_SOUND_CPU.md), so the two netlists' VexRiscv/DataCache/InstructionCache never clash;
+# `vu` prefixes them ZmVu_ (PEREGRINE's VU1, docs/hardware/studies/PEREGRINE_VU.md: a third core in the SoC);
 # `nodiv` drops the divider (Zmmul: DIV/REM trap, so the firmware is built -march=rv32i_zmmul);
 # `zmx` adds the ZM-X v1 custom ops (docs/hardware/studies/KESTREL_NEXT_ISA.md, ZmXPlugin + ZmMulPlugin's mulsh),
 # `zmxearly` the same with ZmXPlugin's result bypassed from EXECUTE (the timing comparison);
@@ -49,6 +50,7 @@ for spec in "$@"; do
             roundpipe) opts+=" --roundPipe" ;;
             brk=*) opts+=" --brk ${f#brk=}" ;;
             snd) opts+=" --prefix ZmSnd_" ;;
+            vu) opts+=" --prefix ZmVu_" ;;
             nodiv) opts+=" --noDiv" ;;
             zmx) opts+=" --zmx" ;;
             zmxearly) opts+=" --zmxEarly" ;;

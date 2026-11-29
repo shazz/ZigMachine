@@ -27,7 +27,32 @@ pub inline fn mulsh16(a: i32, b: i32) i32 {
     if (comptime builtin.cpu.arch == .wasm32) {
         if (use_zmx) return zmMulsh16(a, b);
     }
+    if (comptime vu_zmx) return vuMulsh(a, b);
     return @truncate((@as(i64, a) * b) >> 16);
+}
+
+/// The VU's program (apps/zig/racer_vu.zig, R85 phase C) built for a core with ZM-X: its root declares
+/// `vu_zmx = true` and mulsh16 is the one custom-0 instruction (funct7 1, funct3 0: bits [47:16] of the
+/// signed product, = the twin above: fpga/tests/test_zmx.py). Every other build: false, nothing changes.
+const vu_zmx = blk: {
+    const root = @import("root");
+    break :blk builtin.cpu.arch == .riscv32 and @hasDecl(root, "vu_zmx") and root.vu_zmx;
+};
+
+/// fpga/tests/test_vu_bench.py's mutant (ZM_RTL_BREAK=1, the root's `vu_break_mulsh`): funct3 1, the Q15 form.
+const vu_break = vu_zmx and @hasDecl(@import("root"), "vu_break_mulsh") and @import("root").vu_break_mulsh;
+
+inline fn vuMulsh(a: i32, b: i32) i32 {
+    if (comptime vu_break) return asm (".insn r 0x0b, 1, 1, %[rd], %[a], %[b]"
+        : [rd] "=r" (-> i32),
+        : [a] "r" (a),
+          [b] "r" (b),
+    );
+    return asm (".insn r 0x0b, 0, 1, %[rd], %[a], %[b]"
+        : [rd] "=r" (-> i32),
+        : [a] "r" (a),
+          [b] "r" (b),
+    );
 }
 
 /// mulsh16 with the knob read once by the caller (board optimisation: `use_zmx` is a global, reloaded at each of a
@@ -36,6 +61,7 @@ pub inline fn mulshK(zmx: bool, a: i32, b: i32) i32 {
     if (comptime builtin.cpu.arch == .wasm32) {
         if (zmx) return zmMulsh16(a, b);
     }
+    if (comptime vu_zmx) return vuMulsh(a, b);
     return @truncate((@as(i64, a) * b) >> 16);
 }
 

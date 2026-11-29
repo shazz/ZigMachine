@@ -121,6 +121,12 @@ vexgen-peregrine-f64:
 	vexgen/gen.sh I16w2D32w4SealFpuDZmx2EPR:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe \
 		SndNdD32Dyn8SxFpu:16384:2:32768:2:snd,nodiv,dynpred,h8,shex,fpu
 
+# PEREGRINE R85 improvement 6 phase C: VU1, the async geometry core (docs/hardware/studies/PEREGRINE_VU.md): BARD's
+# Dyn8Sx shape with the divider, ZM-X v1 and the scratchpad port, modules prefixed ZmVu_. tests/test_vu_bench.py runs it.
+.PHONY: vexgen-vu
+vexgen-vu:
+	vexgen/gen.sh VuD16Dyn8SxZmxT:16384:2:16384:2:vu,dynpred,h8,shex,zmx,tcm
+
 # --- plan step 0b-i: the native host (host/README.md) ----------------------
 # Every module goes through wasm2c with its own -n name; the host links
 # machine + rom + one cart against one shared, bounds-checked memory.
