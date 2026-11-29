@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import argparse
 import time
+from typing import NamedTuple
 from pathlib import Path
 
 from litex.soc.cores.clock import S7PLL
@@ -112,9 +113,7 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
         getattr(args, "sound_core", None),
         getattr(args, "ziggy_reads", zm_board_mem.READS),
         getattr(args, "fresco_overlap", 0),
-        getattr(args, "chisel_poly", False),
-        getattr(args, "audio_pipe", False),
-        getattr(args, "chisel_tri_pre", False),
+        BoardOpts(*(getattr(args, k, False) for k in BoardOpts._fields)),
     )
     if getattr(args, "astro", False):  # ASTROLABE's mailbox (SPIKE, docs/hardware/studies/ARM_FPU_COPROC.md)
         if args.no_glass:
@@ -142,6 +141,16 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
     return soc, platform
 
 
+class BoardOpts(NamedTuple):
+    """_board_soc's PEREGRINE options, in ONE argument: migen names hp0..hp3's signals from the local slots they
+    are stored in, and a slot past 15 is stored by another opcode, which renames every HP signal in KESTREL's
+    platform_z7.v (seen 29 Nov with two more parameters). A new option goes here, never in the signature."""
+
+    chisel_poly: bool = False  # CHISEL's POLY op
+    chisel_tri_pre: bool = False  # CHISEL's TRIANGLE step registered (zm_blit TRI_PRE)
+    audio_pipe: bool = False  # CHORUS's PIPE
+
+
 def _board_soc(
     platform: object,
     sys_hz: int,
@@ -155,9 +164,7 @@ def _board_soc(
     sound_core: str | None = None,
     reads: str = zm_board_mem.READS,
     fresco_overlap: int = 0,
-    chisel_poly: bool = False,
-    audio_pipe: bool = False,
-    chisel_tri_pre: bool = False,
+    opts: BoardOpts = BoardOpts(),
 ) -> ZigMachineSoC:
     """With the glass: the cart CPU's RAM and the video DMA in PS DDR over HP0/HP1, the CPU
     reset into it (soc/zm_board_mem.py), with `blit` the blitter on HP2 (soc/zm_blit_soc.py),
@@ -172,7 +179,7 @@ def _board_soc(
     # nothing under ZM_BOARD), and its PHY and FIFOs cost LUTs. Same CSRs, so the same map as the sim.
     soc = ZigMachineSoC(
         platform, sys_hz, "pipe", glass=True, video_hp=hp1, uart_name="stub",
-        rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=None if hp3 is None else {"hp": hp3, "sound": sound, "sound_core": Path(sound_core) if sound_core else None, "pipe": audio_pipe},
+        rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=None if hp3 is None else {"hp": hp3, "sound": sound, "sound_core": Path(sound_core) if sound_core else None, "pipe": opts.audio_pipe},
         hp_probe=hp_probe, fresco_overlap=fresco_overlap,
         # LUT diet A/B (10 Nov): ZM_BUS_TIMEOUT=0 drops LiteX's 20-bit bus timeout (a hung slave then hangs
         # ZIGGY instead of erroring; the seal traps bad addresses first). TIMING_FABLE P1-5.
@@ -182,7 +189,7 @@ def _board_soc(
     zm_board_mem.add_cpu_memory(soc, hp0, posted, read_bypass=read_bypass, reads=reads)
     hp2 = hp_interface() if blit else None
     if hp2 is not None:
-        add_blitter(soc, platform, hp2, poly=chisel_poly, tri_pre=chisel_tri_pre)
+        add_blitter(soc, platform, hp2, poly=opts.chisel_poly, tri_pre=opts.chisel_tri_pre)
     # Every HP port through a register slice at the PS7 (zm_board_mem.hp_slice: its pins are untimed).
     hps = (hp0, hp1, hp2, hp3)
     # HP1's master (the video DMA) throttles RREADY; the others hold it high (hp_slice always_ready).
