@@ -453,6 +453,8 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "depackers", .module = depackers_mod },
                 .{ .name = "boot_rom", .module = boot_rom_mod }, // KOS's POST (rom/kos/kos.zig)
                 .{ .name = "gem_assets", .module = gem_assets_mod }, // the POST's TOS look with a local set
+                // The system table's version for the POST banner, read from fpga/cycles/sys_abi.txt at compile time.
+                .{ .name = "sys_abi_version", .module = b.createModule(.{ .root_source_file = b.path("fpga/cycles/sys_abi_version.zig"), .target = wasm_target, .optimize = optimize }) },
                 // ZM-X v1's twins exported for every host (rom/zmx_exports.zig): the spec itself.
                 .{ .name = "zmx", .module = b.createModule(.{
                     .root_source_file = b.path("libs/zig/zmx.zig"),

@@ -112,7 +112,8 @@ static int frame(struct w2c_env* e, unsigned planes, long f) {
 uint32_t bkos_run(struct w2c_env* e, uint32_t post, uint32_t beat) {
     unsigned planes = w2c_machine_hwPlanesNumber(&e->machine);
     board_state(ZM_CART_RUNNING); /* the glass waits 10 s for it; the POST holds 3 (it paints its border) */
-    w2c_rom_kosPostStart(&e->rom, post);
+    /* bits 16-31: the measured clock for the POST's banner (rom/kos/banner.zig; 0 in the sim) */
+    w2c_rom_kosPostStart(&e->rom, (post & 0xFFFFu) | board_mhz10() << 16);
     long f = 1;
     for (int done = 0; !done; f++) {
         done = frame(e, planes, f);

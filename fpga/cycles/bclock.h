@@ -38,5 +38,7 @@ static inline uint32_t bclock_divider(uint32_t cycles, uint32_t frames) {
 
 /* Microseconds in `cycles` at VCO / n: exact (n = 10 is cycles / 100). Wraps like a u32. */
 static inline uint32_t bclock_micros(uint64_t cycles, uint32_t n) { return (uint32_t)(cycles * n / 1000u); }
+/* sys in MHz x 10 for KOS's POST banner: the 1 GHz VCO / N (N 9: 1111, "111.1 MHZ"; 10: 1000) */
+static inline uint32_t bclock_mhz10(uint32_t n) { return n == 0 ? 0u : 10000u / n; }
 
 #endif

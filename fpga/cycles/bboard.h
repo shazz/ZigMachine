@@ -12,5 +12,8 @@ void board_beat(uint32_t frames);
 /* The sys clock (bclock.h): measured against the VBL on the board, before the first board_micros();
  * a no-op where the build names ZM_SYS_MHZ (the sim). Traps on no VBL or an off-grid clock. */
 void board_clock_boot(void);
+/* The measured sys clock in MHz x 10 (1111 at 111.1 MHz) for KOS's POST banner (rom/kos/banner.zig),
+ * 0 where nothing is measured (a build naming ZM_SYS_MHZ: the sim), so its POST equals the browser's. */
+uint32_t board_mhz10(void);
 
 #endif

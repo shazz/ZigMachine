@@ -17,6 +17,8 @@
 const Post = @import("boot_rom").Boot;
 const hw = @import("hardware");
 const assets = @import("gem_assets");
+const banner = @import("banner.zig");
+const sys_abi = @import("sys_abi_version"); // fpga/cycles/sys_abi_version.zig: the table this ROM was built for
 
 /// KESTREL's POST look (Matt, 14 Nov): a ROM built with a LOCAL GEM set (-Dgem_assets, the board's
 /// GEM 5.0 ROM, never committed) shows TOS's own: the set's BIOS Fuji instead of the Zig logo, "TOS 5.0",
@@ -66,6 +68,7 @@ var vars: SysVars = .{};
 var post: Post = .{};
 var post_frames: u32 = POST_FRAMES;
 var post_n: u32 = 0;
+var post_mhz10: u32 = 0; // the host's measured CPU clock x 10 (kosPostStart), 0: none
 
 export fn kosSysVarsPtr() u32 {
     return @intCast(@intFromPtr(&vars));
@@ -104,11 +107,15 @@ export fn kosPostFrames(asked: u32) u32 {
     return if (vars.boot_kind == BOOT_WARM) 0 else asked;
 }
 
-/// Stage 4: the POST screen on plane 0, for `frames` frames (0 = POST_FRAMES). The host
-/// shows plane 0 only, and stops early when a key is held or the POST is switched off.
-export fn kosPostStart(frames: u32) void {
+/// Stage 4: the POST screen on plane 0, for `frames` frames (bits 0-15; 0 = POST_FRAMES). The host
+/// shows plane 0 only, and stops early when a key is held or the POST is switched off. Bits 16-31:
+/// the CPU clock the host measured, MHz x 10, for the banner (banner.zig: the board firmware passes
+/// it, the browser and the native host 0). The same u32 as before: the system table stays 1.29.
+export fn kosPostStart(arg: u32) void {
     post.init();
+    const frames = banner.frames(arg);
     post_frames = if (frames == 0) POST_FRAMES else frames;
+    post_mhz10 = banner.clock(arg);
     post_n = 0;
 }
 
@@ -120,7 +127,7 @@ export fn kosPostFrame() u32 {
     if (post_n == 0) {
         if (tos_look) renderTos() else {
             post.render();
-            post.text(VERSION_TEXT, VERSION_X, VERSION_Y, BLACK, WHITE);
+            drawBanner(VERSION_TEXT, VERSION_X, VERSION_Y);
         }
     } else changed(ram, boot);
     post_n += 1;
@@ -158,9 +165,17 @@ fn renderTos() void {
     for (0..logo.h) |y| for (0..logo.w) |x| {
         fb[(TOS_LOGO_Y + y) * hw.WIDTH + TOS_LOGO_X + x] = if (logo.ink[y * logo.w + x] != 0) BLACK else WHITE;
     };
-    post.text(TOS_TEXT, TOS_LOGO_X + @as(u16, @intCast(logo.w)) + 16, TOS_LOGO_Y + 72, BLACK, WHITE);
+    drawBanner(TOS_TEXT, TOS_LOGO_X + @as(u16, @intCast(logo.w)) + 16, TOS_LOGO_Y + 72);
     post.text("Memory Test:", L.text_x, L.top, BLACK, WHITE);
     post.text("                                ", L.bar_x, L.top + L.pitch, WHITE, BLACK); // 32 cells, TOS 4's bar
+}
+
+/// The version line where it always sat: "KOS 1.0 - SYS 1.29" (+ " - 111.1 MHZ" with a clock), cut to
+/// the columns right of `x` (the POST's text wraps past the edge).
+fn drawBanner(name: []const u8, x: u16, y: u16) void {
+    var buf: [banner.MAX]u8 = undefined;
+    const cols = (hw.WIDTH - @as(usize, x)) / 8;
+    post.text(banner.format(&buf, name, sys_abi.MAJOR, sys_abi.MINOR, post_mhz10, cols), x, y, BLACK, WHITE);
 }
 
 // machine/boot.zig's layout: its palette's white and black, the text block's top, the bar's left.

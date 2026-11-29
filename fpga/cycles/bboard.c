@@ -74,8 +74,11 @@ static uint32_t board_clock_n(void) {
     if (g_clock_n == 0) board_clock_boot(); /* a caller before boot(): measure there and then */
     return g_clock_n;
 }
+
+uint32_t board_mhz10(void) { return bclock_mhz10(board_clock_n()); }
 #else
 void board_clock_boot(void) {}
+uint32_t board_mhz10(void) { return 0; }
 #endif
 
 /* The cycle counter is 32 bits and wraps every 43 s at 100 MHz: its deltas go into 64 bits,

@@ -1409,8 +1409,16 @@ reset boots, as the browser's KOS does (stages 7 to 12):
 | nothing (or `drive_a=` names a file not on the card) | `kos/desktop.rv32`, no disk, no descriptor | the desktop, FLOPPY saying `Drive A: is empty` |
 | a bootable disk with no board image | nothing (refused before DDR) | the old cart keeps running: `NoBoardImage` |
 
-**The POST** (`rom/kos/kos.zig`: machine/boot.zig's look plus `KOS 1.0`, drawn by the ROM on
-plane 0 for 180 frames). A reset writes the **KOS boot words** after the window is verified
+**The POST** (`rom/kos/kos.zig`: machine/boot.zig's look plus its banner, drawn by the ROM on
+plane 0 for 180 frames). The banner (`rom/kos/banner.zig`, Matt 29 Nov) names the system table the
+ROM was built for and the measured CPU clock: `KOS 1.0 SYS 1.29 111.1 MHZ` (the " - " separators
+when the columns right of the logo hold them; `TOS 5.0 ...` with a local GEM set). The version is
+read from `fpga/cycles/sys_abi.txt` at compile time (`fpga/cycles/sys_abi_version.zig`); the clock is
+the one the firmware measured at boot (`board_clock_boot`, VCO / N, `board_mhz10()`), passed in
+bits 16-31 of `kosPostStart`'s argument (bits 0-15 stay the frames: no new export, the table stays
+1.29). The browser and the native host measure none and pass 0: `KOS 1.0 - SYS 1.29`, the same
+bytes on every run, which is what the board SoC sim's KOSHASH compares too (`ZM_SYS_MHZ` builds
+report 0). A reset writes the **KOS boot words** after the window is verified
 (`map_cart.zig KOS_BOOT_*`, window end - 0x3D8: `KOS_BOOT_MAGIC`, then the warm flag and the
 POST's frames in bits 23:8): 180, or 0 with `post=0` in glass.cfg or a Shift key held at the
 reset. The firmware (`cycles/bkos.c`) sets the system variables (`kosSetBoot`: cold/warm, what

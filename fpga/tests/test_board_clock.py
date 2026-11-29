@@ -29,8 +29,9 @@ DRIVER = r"""
 #include "bclock.h"
 int main(int argc, char** argv) {
     if (argv[1][0] == 'd') printf("%u\n", bclock_divider((uint32_t)strtoul(argv[2], 0, 10), (uint32_t)strtoul(argv[3], 0, 10)));
+    else if (argv[1][0] == 'k') printf("%u\n", bclock_mhz10((uint32_t)strtoul(argv[2], 0, 10)));
     else printf("%u\n", bclock_micros(strtoull(argv[2], 0, 10), (uint32_t)strtoul(argv[3], 0, 10)));
-    return argc < 4;
+    return argv[1][0] != 'k' && argc < 4;
 }
 """
 
@@ -163,3 +164,9 @@ def test_a_broken_clock_rule_is_caught(name: str, old: str, new: str) -> None:
         cwd=FPGA, env={**env, "ZM_BCLOCK_HDR_DIR": str(work)}, capture_output=True, text=True, timeout=300, check=False,
     )  # fmt: skip
     assert me.returncode != 0, f"{name} went unnoticed:\n{me.stdout[-2000:]}"
+
+
+@pytest.mark.parametrize(("n", "mhz10"), [(9, 1111), (10, 1000), (8, 1250), (20, 500), (0, 0)])
+def test_the_post_banner_clock_is_the_vco_over_n(exe: Path, n: int, mhz10: int) -> None:
+    """KOS's POST banner (rom/kos/banner.zig) shows sys as MHz x 10 = VCO / N, truncated; 0 (no N): none."""
+    assert _ask(exe, "k", n) == mhz10

@@ -236,6 +236,8 @@ NATIVE_TESTS="
     apps/zig/scenes/kestrel_boot/bird.zig
     apps/zig/scenes/aurora_boot/timeline.zig
     apps/zig/scenes/planes_lab/config_test.zig
+    rom/kos/banner_test.zig
+    fpga/cycles/sys_abi_version.zig
     apps/zig/scenes/aurora_boot/look.zig
     apps/zig/scenes/aurora_boot/masked.zig
     apps/zig/scenes/aurora_boot/overlay.zig
@@ -351,6 +353,8 @@ node apps/harness/upload_check.mjs    # an uploaded disk mounts exactly like a U
 node apps/harness/kos_boot_check.mjs  # KOS's power-on in the page = scene_hash.mjs --kos, every kind of drive A
 node apps/harness/kos_boot_check.mjs --break  # ...and a POST on the wrong planes is caught
 node apps/harness/kos_boot_check.mjs --break c  # ...and a C: drive that answers nothing (the page's kosDriveRead) is caught: KOS's C: (docs/os/KOS_FAT.md F5), with ?c=kos-c.img, shows its icon and opens = scene_hash.mjs --c-image
+node apps/harness/kos_banner_check.mjs  # KOS's POST banner (rom/kos/banner.zig): "KOS 1.0 - SYS 1.29" with no clock, "KOS 1.0 SYS 1.29 111.1 MHZ" with the board's (kosPostStart bits 16-31), both 180 frames, both pinned
+node apps/harness/kos_banner_check.mjs --break bits  # ...and a host that puts the clock in the frames' bits is caught
 node apps/harness/tutorial_steps_check.mjs   # site/TUTORIAL.html's per-step carts have not drifted from the finished ones
 
 # --- headless harnesses: each drives the real machine end to end -----------
