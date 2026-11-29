@@ -32,6 +32,8 @@ const uint64_t kTimeout = std::getenv("ZM_TB_CYCLES") ? std::strtoull(std::geten
 std::vector<uint8_t> cart(kCartSize), prog(kProgSize), tcm(kTcmSize);
 uint64_t cycle = 0;
 uint32_t store_wait = 0, read_wait = 0, job = 0, runs = 1, bands = 0, done = 0;
+// ZM_TB_BEAT=<n> (env): n more cycles on EVERY bus beat, I and D (soc/zm_vu.py VuMap's registered stage is 1)
+const uint32_t kBeat = std::getenv("ZM_TB_BEAT") ? (uint32_t)std::strtoul(std::getenv("ZM_TB_BEAT"), nullptr, 0) : 0;
 int exit_code = -1;
 
 uint8_t* at(uint32_t a) {
@@ -85,7 +87,7 @@ void write(uint32_t a, uint32_t v, unsigned sel) {
 
 struct Bus {
     bool ack = false, busy = false;
-    uint32_t miso = 0, held = 0;
+    uint32_t miso = 0, held = 0, beat = 0;
 };
 
 template <typename Cyc, typename Stb, typename We, typename Adr, typename Sel, typename Mosi>
@@ -96,9 +98,10 @@ void port(Bus& p, uint32_t wait, Cyc cyc, Stb stb, We we, Adr adr, Sel sel, Mosi
     }
     if (!cyc) p.busy = false;
     if (!(cyc && stb)) return;
+    if (p.beat++ < kBeat) return;  // both buses: the I-bus goes through the map too
     if (we && p.held++ < wait) return;
     if (!we && !p.busy && p.held++ < read_wait) return;
-    p.held = 0;
+    p.held = 0, p.beat = 0;
     p.busy = true;
     uint32_t a = (uint32_t)adr << 2;
     if (we) write(a, mosi, sel);

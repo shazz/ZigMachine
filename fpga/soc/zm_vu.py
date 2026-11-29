@@ -23,7 +23,7 @@ from typing import Any
 from litex.gen import LiteXModule
 from litex.soc.integration.soc import SoCRegion
 from litex.soc.interconnect import axi, wishbone
-from migen import ClockSignal, Instance, Mux, ResetSignal, Signal
+from migen import ClockSignal, If, Instance, Mux, ResetSignal, Signal
 
 from gen import memmap as mm
 from soc.zm_hp import WishboneHP, hp_interface
@@ -60,6 +60,9 @@ def _core_ports(prefix: str, bus: Bus) -> dict[str, Any]:
 class VuMap(LiteXModule):
     """The VU's bus (`up`, word-addressed) onto `mem` (bus addresses of the cart's memory: `linbase` is the bus word
     address of its linear 0), `regs` (VU_REGS) or nothing (a fault). `lin`, `prog`, `psize`: VuRegs' bytes.
+    REGISTERED: a beat's region and translated address (two compares and an add: 21 logic levels combinationally,
+    -1.9 ns at 9 ns) are latched the cycle it appears and leave the next, so each beat costs one clock more; `mem.cyc`
+    follows `up.cyc` so a refill stays one burst for the HP bridge.
     `break_` = "nofence": tests/test_vu_soc.py's mutant, the first region not bounded by LIN."""
 
     def __init__(self, up: Bus, mem: Bus, regs: Bus, linbase: Signal, lin: Signal, prog: Signal, psize: Signal,
@@ -74,19 +77,28 @@ class VuMap(LiteXModule):
             in_prog.eq((a[28:30] == PROG_WINDOW >> 30) & (off < psize[2:])),
             in_regs.eq(a[18:30] == VU_REGS >> 20),
         ]
-        bad = Signal()  # one acked cycle per faulting access
-        self.comb += [
-            up.connect(mem, omit={"cyc", "stb", "adr", "ack", "dat_r", "err"}),
-            up.connect(regs, omit={"cyc", "stb", "ack", "dat_r", "err"}),
-            mem.adr.eq(linbase + Mux(in_lin, a, prog[2:] + off)),
-            mem.cyc.eq(up.cyc & (in_lin | in_prog)), mem.stb.eq(up.stb & (in_lin | in_prog)),
-            regs.cyc.eq(up.cyc & in_regs), regs.stb.eq(up.stb & in_regs),
-            up.ack.eq(mem.ack | regs.ack | bad),
-            up.dat_r.eq(Mux(in_regs, regs.dat_r, mem.dat_r)),
-            self.fault.eq(up.cyc & up.stb & ~(in_lin | in_prog | in_regs)),
-            self.fault_adr.eq(a),
+        busy, t_mem, t_regs, t_bad = Signal(), Signal(), Signal(), Signal()
+        t_adr, t_we, t_sel, t_dat, t_cti, t_bte = Signal(30), Signal(), Signal(4), Signal(32), Signal(3), Signal(2)
+        start = up.cyc & up.stb & ~busy & ~up.ack
+        down_ack = Signal()
+        self.comb += down_ack.eq(busy & ((t_mem & mem.ack) | (t_regs & regs.ack) | t_bad))
+        self.sync += [
+            If(start,
+               busy.eq(1), t_mem.eq(in_lin | in_prog), t_regs.eq(in_regs), t_bad.eq(~(in_lin | in_prog | in_regs)),
+               t_adr.eq(linbase + Mux(in_lin, a, prog[2:] + off)), t_we.eq(up.we), t_sel.eq(up.sel),
+               t_dat.eq(up.dat_w), t_cti.eq(up.cti), t_bte.eq(up.bte)),
+            If(down_ack, busy.eq(0)),
         ]  # fmt: skip
-        self.sync += bad.eq(self.fault & ~bad)
+        for d, region in ((mem, t_mem), (regs, t_regs)):
+            self.comb += [
+                d.cyc.eq(up.cyc & region), d.stb.eq(busy & region), d.we.eq(t_we), d.sel.eq(t_sel),
+                d.dat_w.eq(t_dat), d.cti.eq(t_cti), d.bte.eq(t_bte),
+            ]  # fmt: skip
+        self.comb += [
+            mem.adr.eq(t_adr), regs.adr.eq(a),
+            up.ack.eq(down_ack), up.dat_r.eq(Mux(t_regs, regs.dat_r, mem.dat_r)),
+            self.fault.eq(down_ack & t_bad), self.fault_adr.eq(a),
+        ]  # fmt: skip
 
 
 class VU(LiteXModule):
