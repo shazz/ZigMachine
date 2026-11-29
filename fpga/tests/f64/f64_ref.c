@@ -103,6 +103,14 @@ static uint64_t convert(f64_vec* v) {
     }
 }
 
+/* floor, ceil, trunc, nearbyint (ties to even): zm_mathd.c's, which raise no flag but NV on an sNaN. */
+static uint64_t rounded(f64_vec* v) {
+    if (is_nan(v->a)) return v->flags = is_snan(v->a) ? FL_NV : 0, CANON_D;
+    volatile double a = d_of(v->a);
+    double r = v->op == OP_FLOOR ? floor(a) : v->op == OP_CEIL ? ceil(a) : v->op == OP_TRUNC ? trunc(a) : nearbyint(a);
+    return bits_of(r);
+}
+
 /* Fills v->r and v->flags for v's op, inputs and rounding mode. */
 void f64_ref(f64_vec* v) {
     fesetround(ROUND[v->rm]);
@@ -119,6 +127,7 @@ void f64_ref(f64_vec* v) {
         case OP_CVT_W_D: case OP_CVT_WU_D: v->r = to_int(v); break;
         case OP_CVT_D_W: case OP_CVT_D_WU: case OP_CVT_S_D: case OP_CVT_D_S: v->r = convert(v); v->flags |= host_flags(); break;
         case OP_LDST: v->r = v->a; break;
+        case OP_FLOOR: case OP_CEIL: case OP_TRUNC: case OP_NEAREST: v->r = rounded(v); break;
         default:
             v->r = arith(v), v->flags = host_flags();
             /* RISC-V: inf * 0 + c is invalid even when c is a quiet NaN */

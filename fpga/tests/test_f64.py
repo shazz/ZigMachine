@@ -65,6 +65,7 @@ def _elf(name: str, src: str, inc: Path, arch: list[str], defs: tuple[str, ...] 
     elf = BUILD / f"{name}.elf"
     cmd = ["riscv64-unknown-elf-gcc", *arch, "-O2", "-nostdlib", "-ffreestanding", "-ffp-contract=off", *defs]
     cmd += [f"-I{SRC}", f"-I{inc}", "-T", str(SRC / "link.ld"), str(FPGA / start), str(SRC / src)]
+    cmd += [str(FPGA / "cycles/zm_mathd.c")] if src == "f64.c" else []  # the system's f64 rounding (empty without D)
     subprocess.run([*cmd, "-lgcc", "-Wl,--no-warn-rwx-segments", "-o", str(elf)], check=True, capture_output=True)
     return elf
 

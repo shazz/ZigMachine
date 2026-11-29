@@ -13,7 +13,7 @@ SOC_CYC    := build/soc_cycles
 ZM_FRAMES  ?= 60
 ZM_EVERY   ?= 20
 VARIANT    ?= nobounds
-VARIANTS   := stock nobounds aligned alignedf float
+VARIANTS   := stock nobounds aligned alignedf alignedd float
 
 # Same arithmetic as the native host (-ffp-contract=off: wasm never fuses).
 # -fno-strict-aliasing: ZM_ALIGNED (zm_variant.h) moves floats through u32 pointers.
@@ -38,17 +38,27 @@ V_float    := -DZM_NO_BOUNDS -DZM_FCOUNT
 F_ARCH     := -march=rv32imf -mabi=ilp32f
 V_alignedf := -DZM_NO_BOUNDS -DZM_ALIGNED $(F_ARCH)
 L_alignedf := $(F_ARCH)
+D_ARCH     := -march=rv32imfd -mabi=ilp32f
+V_alignedd := -DZM_NO_BOUNDS -DZM_ALIGNED $(D_ARCH)
+L_alignedd := $(D_ARCH)
 # ZM_FPU=1 (cycles/board.mk, cycles/audio.mk): the hardware-float BOARD firmware, for a
 # bitstream whose cart core has the f32 FPU (vexgen `seal,fpu`: VexRiscv_I16w2D4SealFpu.v).
 # Every object is `alignedf` (-march=rv32imf -mabi=ilp32f: the wasm2c modules, the players, the
 # host, picolibc's rv32imf multilib), -ffp-contract=off kept; trap_install() sets mstatus.FS
 # before the first F instruction. Images go to build/hcycles/{sim,board}_fpu/, never over the
 # soft-float ones. Default 0: soft-float.
+# ZM_FPU=2: PEREGRINE's images, for a cart core with RV32D (vexgen `double`, ...SealFpuDZmx2E): `alignedd`,
+# -march=rv32imfd with the SAME ABI as ZM_FPU=1 (ilp32f, picolibc's rv32imf multilib), so every cart image
+# built for KESTREL's FPU binds a ZM_FPU=2 system unchanged; inside, f64 is the FPU's (docs/project/DECISIONS.md
+# 2026-11-28 "PEREGRINE's f64 ABI"). An image of it on a core without D stops at its first D instruction (ZM F64 0).
+# Images go to build/hcycles/{sim,board}_fpud/.
 ZM_FPU   ?= 0
 HV_0     := aligned
 HV_1     := alignedf
+HV_2     := alignedd
 HV       := $(HV_$(ZM_FPU))
 HSUF_1   := _fpu
+HSUF_2   := _fpud
 HSUF     := $(HSUF_$(ZM_FPU))
 # HV is the variant the board's wasm2c objects come from; HSUF the image directory's suffix.
 comma      := ,
@@ -75,9 +85,10 @@ $(CYC)/src/%/cart.c: $(HOST)/%/cart.c cycles/zm_variant.h
 
 # The firmware around the modules: board, owners, traps, float counters, the
 # STOCK wasm2c runtime (through cycles/shim) and the native host's sha256.
+# zm_mathd.c: f64 floor/ceil/trunc/nearbyint on the FPU (ZM_FPU=2 only; an empty object elsewhere).
 # zm_string.c: word-storing memset/memcpy/memmove ahead of picolibc's byte loops (every
 # store is a blocking DDR write on ZIGGY; the file says what it saved).
-FW_FILES := $(addprefix cycles/,board.c prof.c trap.c trap.S fcount.c zm_string.c) host/sha256.c \
+FW_FILES := $(addprefix cycles/,board.c prof.c trap.c trap.S fcount.c zm_string.c zm_mathd.c) host/sha256.c \
 	$(addprefix $(W2C_RT)/,wasm-rt-impl.c wasm-rt-mem-impl.c wasm-rt-exceptions-impl.c)
 FW_DEPS  := $(FW_FILES) host/disk.h $(wildcard cycles/*.h cycles/shim/*.h cycles/shim/sys/*.h)
 

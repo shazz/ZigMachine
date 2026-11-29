@@ -51,7 +51,9 @@ static void boot(bench_inst* c) {
     SYS(ZM_ENV_romInstallPalettePlane, void (*)(struct w2c_env*, uint32_t))(g.env, 0);
     run.total = count_cases();
     log_begin();
-#ifdef __riscv_flen
+#if __riscv_flen == 64
+    log_text("ZMBENCH-INFO cart=bench v=1 mhz=100 repeats=7 fpu=2"); /* f32 and f64 in hardware (PEREGRINE) */
+#elif defined(__riscv_flen)
     log_text("ZMBENCH-INFO cart=bench v=1 mhz=100 repeats=7 fpu=1");
 #else
     log_text("ZMBENCH-INFO cart=bench v=1 mhz=100 repeats=7 fpu=0");

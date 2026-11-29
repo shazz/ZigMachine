@@ -8,6 +8,8 @@ references equal). The DDR holds the cart's shelf disk as the glass places it
     uv run python tools/hp_sim_run.py tutorial                 # 10 frames, hashed every 5
     uv run python tools/hp_sim_run.py tutorial --frames 4 --every 2
     uv run python tools/hp_sim_run.py polkadots_f32 --fpu       # hard-float images on the FPU core (make soc-hp-fpu)
+    uv run python tools/hp_sim_run.py polkadots --fpud          # PEREGRINE's RV32D images (ZM_FPU=2) on its D core
+                                                                # (make soc-hp-fpud)
     uv run python tools/hp_sim_run.py gem --no-build --run-id wt1   # images built beforehand (under build.lock);
                                                                      # /dev/shm/zm_hp_gem_wt1, not another checkout's
     uv run python tools/hp_sim_run.py gem --data-disk st_replay --pointer 5:40:30:0,10:40:30:1,...
@@ -33,15 +35,16 @@ HCYC = FPGA / "build/hcycles"
 SOC = FPGA / "build/soc_hp"
 
 
-def run_one(tag: str, timeout: int, fpu: bool = False, run_id: str = "", var: Variant | None = None) -> str:
+def run_one(tag: str, timeout: int, fpu: str = "", run_id: str = "", var: Variant | None = None) -> str:
+    """fpu: the images' suffix and their model's, "" (soft), "_fpu" (ZM_FPU=1) or "_fpud" (ZM_FPU=2)."""
     var = var or Variant()
-    rundir = Path("/dev/shm") / f"zm_hp_{tag}{'_fpu' if fpu else ''}{run_id and '_' + run_id}"
-    env = dict(os.environ, ZM_SOC=f"{SOC}{'_fpu' if fpu else ''}", ZM_INIT="sim_zm_ddr.init")
-    image = HCYC / f"sim{'_fpu' if fpu else ''}" / tag / f"zm_ddr{var.suffix}.init"
+    rundir = Path("/dev/shm") / f"zm_hp_{tag}{fpu}{run_id and '_' + run_id}"
+    env = dict(os.environ, ZM_SOC=f"{SOC}{fpu}", ZM_INIT="sim_zm_ddr.init")
+    image = HCYC / f"sim{fpu}" / tag / f"zm_ddr{var.suffix}.init"
     cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0"]
     cmd += [str(FPGA / "tools/cycles_sim.sh"), str(image), str(rundir), str(timeout)]
     rc = subprocess.run(cmd, env=env, check=False).returncode
-    dst = HCYC / "uart" / f"{tag}{'_fpu' if fpu else ''}{var.suffix}.txt"
+    dst = HCYC / "uart" / f"{tag}{fpu}{var.suffix}.txt"
     dst.parent.mkdir(parents=True, exist_ok=True)
     uart = rundir / "uart.txt"
     dst.write_bytes(uart.read_bytes() if uart.exists() else b"")
@@ -57,6 +60,7 @@ def main() -> int:
     ap.add_argument("--every", type=int, default=5)
     ap.add_argument("--timeout", type=int, default=4 * 3600)
     ap.add_argument("--fpu", action="store_true", help="ZM_FPU=1 images on build/soc_hp_fpu (the f32 FPU core)")
+    ap.add_argument("--fpud", action="store_true", help="ZM_FPU=2 images on build/soc_hp_fpud (PEREGRINE's RV32D core)")
     ap.add_argument("--run-id", default="", help="suffix of the /dev/shm run directory (two checkouts, one cart)")
     # The images and references under the build lock, the long sim under a sim slot:
     # --build-only under prototypes/_gate_logs/build.lock, then --no-build under a sim lock.
@@ -66,11 +70,12 @@ def main() -> int:
     ap.add_argument("--pointer", default="", help="the mouse: F:x:y:buttons,... (ZM_SIM_POINTER / --call pointer)")
     a = ap.parse_args()
     var = Variant(a.data_disk, parse_pointer(a.pointer))
-    sim = "sim_fpu" if a.fpu else "sim"
+    fpu, zm_fpu = ("_fpud", ["ZM_FPU=2"]) if a.fpud else ("_fpu", ["ZM_FPU=1"]) if a.fpu else ("", [])
+    sim = f"sim{fpu}"
     images = [f"build/hcycles/{sim}/{t}/zm_ddr.init" for t in a.carts]
     if not a.no_build:
         cycles_run.make("memmap", *[f"build/host/{t}/host" for t in a.carts], frames=a.frames, every=a.every, jobs=1)
-        cycles_run.make(*images, *(["ZM_FPU=1"] if a.fpu else []), *var.make_vars(), frames=a.frames,
+        cycles_run.make(*images, *zm_fpu, *var.make_vars(), frames=a.frames,
                         every=a.every, jobs=1)  # fmt: skip
         for tag in a.carts:
             if var.suffix:
@@ -83,7 +88,7 @@ def main() -> int:
         return 0
     bad = 0
     for tag in a.carts:
-        line = run_one(tag, a.timeout, a.fpu, a.run_id, var)
+        line = run_one(tag, a.timeout, fpu, a.run_id, var)
         print(line, flush=True)
         bad += not line.split("  (")[0].endswith(" ok")
     return 1 if bad else 0

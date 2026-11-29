@@ -32,9 +32,9 @@ HFW_FILES := $(filter-out cycles/board.c,$(FW_FILES)) cycles/bboard.c cycles/bma
 	cycles/bastro.c host/glass_router.c
 # The glass's input into the cart, and GEM's data disk (bdiskapp.c): per cart, as env.c (they see
 # the cart's w2c_env through host.h).
-HIN_SRC := cycles/binput.c cycles/bcursor.c cycles/bdesk.c host/input_bridge.c cycles/bdiskapp.c
+HIN_SRC := cycles/binput.c cycles/bcursor.c cycles/bdesk.c cycles/bcaps.c host/input_bridge.c cycles/bdiskapp.c
 HFW_DEPS  := $(FW_DEPS) cycles/bmicros.h cycles/bastro.c cycles/bastro.h cycles/bastro_box.h cycles/bastro_post.h cycles/bkosdrive.c cycles/bkosdrive.h cycles/bkosreq.h cycles/bkosfile.c cycles/bkosfile.h cycles/bnet.c cycles/bnet.h cycles/bnetreq.h cycles/bkosfreq.h cycles/bdisk.c cycles/bblit.c cycles/bblit.h cycles/bchisel.c cycles/bchisel.h cycles/bdinval.h cycles/bboard.c cycles/bboard.h cycles/bclock.h cycles/bmailbox.c cycles/bmailbox.h cycles/bdiag.c cycles/bdiag.h cycles/vboard.h cycles/vstat.c cycles/vstat.h cycles/bvstat.h cycles/vseq_wait.h $(HCYC)/gen/csr_addr.h build/vdump/zm_memmap.h \
-	cycles/binput.c cycles/binput.h cycles/bcursor.c cycles/bcursor.h cycles/bdesk.c cycles/bdesk.h host/host_desk.h host/input_bridge.c host/input_bridge.h host/glass_router.c \
+	cycles/binput.c cycles/binput.h cycles/bcursor.c cycles/bcursor.h cycles/bdesk.c cycles/bdesk.h cycles/bcaps.c cycles/bcaps.h cycles/bcaps_word.h host/host_desk.h host/input_bridge.c host/input_bridge.h host/glass_router.c \
 	cycles/bdiskapp.c cycles/bdiskapp.h cycles/bcartreq.h cycles/bdeskrez.h host/disk_app.h host/zmd_dir.h host/zmd_dir_fat.h gen/glass_cart.h \
 	glass/firmware/glass_input.c glass/firmware/glass_input.h gen/glass_map.h
 # A disk's boot sector before its cart (cycles/bbootsec.h): the interpreter in its own archive and
@@ -62,7 +62,7 @@ AUD_CART_SRC_0   := $(AUD_FW_SRC)
 AUD_CART_SRC_snd := host/audio_bridge.c cycles/bsound.c cycles/bsound_bardq.c cycles/bsound_job.c cycles/bmirror.c
 AUD_CART_OBJ_1   := $(CYC)/$(HV)/common/aplayer.o
 AUD_CART_OBJ_0   := $(CYC)/$(HV)/common/aplayer.o
-AUD_CART_OBJ_snd := $(HCYC)/snd/play/snd_img.o
+AUD_CART_OBJ_snd := $(HCYC)/snd$(if $(filter 1,$(SND_FPU)),_fpu)/play/snd_img.o
 HRV_LDFLAGS_1    := $(HRV_LDFLAGS)
 HRV_LDFLAGS_0    := $(HRV_LDFLAGS)
 # ZM_AUDIO=snd images go to build/hcycles/{sim,board}_snd/: never over the cart-CPU-audio ones.
@@ -117,6 +117,13 @@ $(SOC_HP)_fpu/hp_sim.json: $(HP_DEPS) $(FPU_CORE)
 		uv run python -m soc.hp_sim --core $(FPU_CORE) --out $(SOC_HP)_fpu >$(SOC_HP)_fpu.log 2>&1 || (tail -20 $(SOC_HP)_fpu.log; exit 1)
 $(FPU_CORE):
 	vexgen/gen.sh I16w2D4SealFpu:16384:2:4096:1:seal,fpu
+# PEREGRINE's RV32D cart core (R85 improvement 5, the ZM_FPU=2 images' sim: tools/hp_sim_run.py --fpud).
+FPUD_CORE := build/vexgen/VexRiscv_I16w2D32w4SealFpuDZmx2EPR.v
+$(SOC_HP)_fpud/hp_sim.json: $(HP_DEPS) $(FPUD_CORE)
+	systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 \
+		uv run python -m soc.hp_sim --core $(FPUD_CORE) --out $(SOC_HP)_fpud >$(SOC_HP)_fpud.log 2>&1 || (tail -20 $(SOC_HP)_fpud.log; exit 1)
+$(FPUD_CORE):
+	$(MAKE) vexgen-peregrine-f64
 # The bitstream's CSR map: elaboration only (no toolchain), the same SoC as --build.
 $(SOC_OUT)/csr.json: $(HP_DEPS) soc/zigmachine_soc.py
 	@mkdir -p $(@D)
@@ -190,8 +197,9 @@ $(foreach v,sim board,$(eval $(call hp_rules,$(v))))
 $(HCYC)/sim$(ASUF)$(HSUF)/%/zm_ddr.init: $(HCYC)/sim$(ASUF)$(HSUF)/%/fw.bin tools/ddr_init.py
 	uv run python tools/ddr_init.py $< $@ $(if $(wildcard $(ROOT)/site/carts/demo-$*.zmd),--disk $(ROOT)/site/carts/demo-$*.zmd)
 
-.PHONY: hp-sim board-fw board-shelf soc-hp-fpu
+.PHONY: hp-sim board-fw board-shelf soc-hp-fpu soc-hp-fpud
 soc-hp-fpu: $(SOC_HP)_fpu/hp_sim.json
+soc-hp-fpud: $(SOC_HP)_fpud/hp_sim.json
 board-fw: memmap $(HCYC)/board$(ASUF)$(HSUF)/$(CART)/fw.bin
 	@ls -l $(HCYC)/board$(ASUF)$(HSUF)/$(CART)/fw.bin
 board-shelf: memmap

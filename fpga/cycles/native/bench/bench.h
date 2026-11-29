@@ -140,6 +140,11 @@ uint32_t k_icache_over(uint32_t n);
 float k_fadd(uint32_t n);
 float k_fmul(uint32_t n);
 float k_fdiv(uint32_t n);
+#if __riscv_flen == 64
+uint32_t k_dadd(uint32_t n);
+uint32_t k_dmul(uint32_t n);
+uint32_t k_ddiv(uint32_t n);
+#endif
 #endif
 
 #endif

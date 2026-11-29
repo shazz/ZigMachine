@@ -112,6 +112,13 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < sizeof F32_EDGE / sizeof F32_EDGE[0]; i++) emit(OP_CVT_D_S, RM_RNE, F32_EDGE[i], 0, 0);
     for (int k = 0; k < 128; k++) emit(OP_CVT_D_S, RM_RNE, (uint32_t)next(), 0, 0);
     unary(OP_LDST, 1, 64, ~0ull);
+    static const uint64_t HALVES[] = {0x4004000000000000ull, 0xc004000000000000ull, 0x3fe0000000000000ull,
+                                      0xbfe0000000000000ull, 0x432fffffffffffffull, 0xbfd3333333333333ull,
+                                      0x4330000000000000ull, 0x8000000000000001ull}; /* 2.5, -2.5, .5, -.5, 2^52-.5, -.3, 2^52 */
+    for (uint32_t op = OP_FLOOR; op <= OP_NEAREST; op++) {
+        unary(op, 1, 128, ~0ull);
+        for (size_t i = 0; i < sizeof HALVES / sizeof HALVES[0]; i++) emit(op, RM_RNE, HALVES[i], 0, 0);
+    }
     fprintf(out, "};\n#define N_VEC %uu\n#define HASH3 %uu\n", n_vec, hash3);
     return fclose(out) != 0;
 }

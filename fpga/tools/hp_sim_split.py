@@ -8,6 +8,9 @@ hashes equal scene_hash.mjs's and the native host's for the same frames and disk
     uv run python tools/hp_sim_split.py tutorial --mono ...       # the monolithic sim_snd image, same model
     uv run python tools/hp_sim_split.py tutorial --abi-skew 0x20000u --frames 2 --every 1
                                        # a cart claiming table 2.0: the system must refuse it
+    uv run python tools/hp_sim_split.py tutorial --f64 --frames 6 --every 6
+                                       # PEREGRINE's images (ZM_FPU=2, SND_FPU=1) on build/soc_hp_snd_f64: the
+                                       # RV32D ZIGGY + BARD's f32 FPU (R85 improvement 5; built by --f64 if missing)
 --build-only under prototypes/_gate_logs/build.lock, then --no-build under a sim lock.
 """
 
@@ -28,10 +31,22 @@ import video_sim_report
 
 HCYC = FPGA / "build/hcycles"
 SOC = FPGA / "build/soc_hp_snd"
+# --f64: PEREGRINE's images and their model (docs/hardware/boards/PEREGRINE_F64.md). FLAVOUR is set once by main().
+F64_MAKE = ["ZM_FPU=2", "SND_FPU=1"]
+F64_CORES = ("build/vexgen/VexRiscv_I16w2D32w4SealFpuDZmx2EPR.v", "build/vexgen/VexRiscv_SndNdD32Dyn8SxFpu.v")
+FLAVOUR = {"suffix": "", "make": [], "soc": SOC}
+
+
+def f64_model() -> Path:
+    soc = FPGA / "build/soc_hp_snd_f64"
+    if not (soc / "hp_sim.json").exists():
+        cmd = ["uv", "run", "python", "-m", "soc.hp_sim", "--core", F64_CORES[0], "--sound-cpu", "--sound-core", F64_CORES[1]]
+        subprocess.run([*cmd, "--out", str(soc)], cwd=FPGA, check=True)
+    return soc
 
 
 def carts_dir(skew: str) -> Path:
-    return HCYC / "split" / f"carts{'_v' + skew if skew else ''}"
+    return HCYC / "split" / f"carts{FLAVOUR['suffix']}{'_v' + skew if skew else ''}"
 
 
 def image(tag: str, mode: str, skew: str) -> Path:
@@ -43,14 +58,14 @@ def image(tag: str, mode: str, skew: str) -> Path:
         cmd = [str(fw), str(out), *disk_args]
     else:
         out = carts_dir(skew) / tag / "zm_ddr.init"
-        cmd = [str(HCYC / "split/sim_snd/sys.bin"), str(out), "--cart", str(carts_dir(skew) / tag / "cart.bin")]
+        cmd = [str(HCYC / f"split/sim_snd{FLAVOUR['suffix']}/sys.bin"), str(out), "--cart", str(carts_dir(skew) / tag / "cart.bin")]
         cmd += disk_args
     subprocess.run(["uv", "run", "python", str(FPGA / "tools/ddr_init.py"), *cmd], cwd=FPGA, check=True)
     return out
 
 
 def build(tags: list[str], mode: str, skew: str, frames: int, every: int) -> None:
-    common = ["ZM_AUDIO=snd", *([f"ZM_CART_VERSION={skew}"] if skew else [])]
+    common = ["ZM_AUDIO=snd", *FLAVOUR["make"], *([f"ZM_CART_VERSION={skew}"] if skew else [])]
     cycles_run.make("memmap", *[f"build/host/{t}/host" for t in tags], frames=frames, every=every, jobs=1)
     if mode == "mono":
         cycles_run.make(*[f"build/hcycles/sim_snd/{t}/fw.bin" for t in tags], *common, frames=frames, every=every, jobs=1)
@@ -65,12 +80,12 @@ def build(tags: list[str], mode: str, skew: str, frames: int, every: int) -> Non
 
 def run_one(tag: str, mode: str, skew: str, run_id: str, timeout: int) -> str:
     rundir = Path("/dev/shm") / f"zm_hp_{tag}_{mode}{'_skew' if skew else ''}_{run_id}"
-    env = dict(os.environ, ZM_SOC=str(SOC), ZM_INIT="sim_zm_ddr.init")
+    env = dict(os.environ, ZM_SOC=str(FLAVOUR["soc"]), ZM_INIT="sim_zm_ddr.init")
     init = (HCYC / "sim_snd" / tag if mode == "mono" else carts_dir(skew) / tag) / "zm_ddr.init"
     cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0"]
     rc = subprocess.run([*cmd, str(FPGA / "tools/cycles_sim.sh"), str(init), str(rundir), str(timeout)],
                         env=env, check=False).returncode  # fmt: skip
-    dst = HCYC / "uart" / f"{tag}+{mode}{'+skew' if skew else ''}.txt"
+    dst = HCYC / "uart" / f"{tag}+{mode}{FLAVOUR['suffix']}{'+skew' if skew else ''}.txt"
     dst.parent.mkdir(parents=True, exist_ok=True)
     uart = rundir / "uart.txt"
     text = uart.read_text(errors="replace") if uart.exists() else ""
@@ -94,10 +109,15 @@ def main() -> int:
     ap.add_argument("--mono", action="store_true", help="the monolithic sim_snd image instead, for comparison")
     ap.add_argument("--abi-skew", default="", help="build the carts claiming this table version (ZM_CART_VERSION)")
     ap.add_argument("--run-id", default="split", help="suffix of the /dev/shm run directory")
+    ap.add_argument("--f64", action="store_true", help="PEREGRINE's ZM_FPU=2 + SND_FPU=1 images on build/soc_hp_snd_f64")
     ap.add_argument("--build-only", action="store_true")
     ap.add_argument("--no-build", action="store_true")
     a = ap.parse_args()
     mode = "mono" if a.mono else "split"
+    if a.f64:
+        if a.mono:
+            ap.error("--f64 runs the split images only")
+        FLAVOUR.update(suffix="_fpud", make=F64_MAKE, soc=f64_model())
     if not a.no_build:
         build(a.carts, mode, a.abi_skew, a.frames, a.every)
     if a.build_only:

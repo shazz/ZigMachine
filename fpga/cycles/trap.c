@@ -67,11 +67,30 @@ int zm_zmx2_probe(void) {
     return r == 0x01020300u && zm_zmx_emulated == before;
 }
 
+#if defined(__riscv_flen) && __riscv_flen == 64
+static volatile int f64_probing, f64_missing; /* zm_f64_check's one probe: an illegal D op is skipped */
+
+void zm_f64_check(void) {
+    double one;
+    f64_probing = 1;
+    __asm__ volatile("fcvt.d.w %0, %1" : "=f"(one) : "r"(1));
+    f64_probing = 0;
+    printf("ZM F64 %d\n", !f64_missing);
+    if (f64_missing) {
+        printf("ZM F64: this image is PEREGRINE's (RV32D) and the core has no D\n");
+        board_finish(3);
+    }
+}
+#define F64_PROBE_TRAP(cause) ((cause) == 2 && f64_probing && (f64_missing = 1))
+#else
+#define F64_PROBE_TRAP(cause) 0
+#endif
+
 void zm_trap(uint32_t* regs) {
     uint32_t cause = CSRR(mcause), epc = CSRR(mepc);
     uint32_t insn = *(const uint32_t*)epc; /* no C extension: every insn is aligned */
     int ok = (cause == 4 && emulate_load(regs, insn)) || (cause == 6 && emulate_store(regs, insn)) ||
-             (cause == 2 && emulate_zmx(regs, insn));
+             (cause == 2 && emulate_zmx(regs, insn)) || F64_PROBE_TRAP(cause);
     if (ok) {
         __asm__ volatile(ZICSR("csrw mepc, %0") ::"r"(epc + 4));
         return;

@@ -62,6 +62,29 @@ FN(k_fmul)
     FCHAIN fmul.s
 FN(k_fdiv)
     FCHAIN fdiv.s
+#if __riscv_flen == 64
+/* PEREGRINE's RV32D (ZM_FPU=2): the same chains in f64, the result back as an integer (ilp32f returns a
+ * double in a0/a1, through memory: not what is being timed). */
+.macro DCHAIN op
+    srli a0, a0, 3
+    li t0, 1
+    fcvt.d.w fa1, t0
+    fmv.d fa0, fa1
+1:  .rept 8
+    \op fa0, fa0, fa1
+    .endr
+    addi a0, a0, -1
+    bnez a0, 1b
+    fcvt.w.d a0, fa0, rtz
+    ret
+.endm
+FN(k_dadd)
+    DCHAIN fadd.d
+FN(k_dmul)
+    DCHAIN fmul.d
+FN(k_ddiv)
+    DCHAIN fdiv.d
+#endif
 #endif
 
 /* The I$ (16 KiB, 2 ways, 32-byte lines): a loop whose body fits (8 KiB of addi) against one

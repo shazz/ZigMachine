@@ -17,7 +17,7 @@ static void f32_div(const bench_case* c) { bench_sink = (uint32_t)k_fdiv(c->ops)
 #endif /* else f32 is libgcc's soft-float (below), as a cart without the FPU pays it */
 
 /* A chain of ops in registers; the empty asm keeps each result live and in order, so
- * nothing is folded or hoisted. f64 is always soft-float (RV32F has no D). */
+ * nothing is folded or hoisted. f64 is soft-float unless the core has D (PEREGRINE, ZM_FPU=2: below). */
 #define CHAIN(T, name, op)                                                       \
     static void name(const bench_case* c) {                                      \
         T x = (T)(c->arg + 1u), y = (T)1;                                        \
@@ -28,9 +28,15 @@ static void f32_div(const bench_case* c) { bench_sink = (uint32_t)k_fdiv(c->ops)
         }                                                                        \
         bench_sink = (uint32_t)x;                                                \
     }
+#if __riscv_flen == 64
+static void f64_add(const bench_case* c) { bench_sink = k_dadd(c->ops); }
+static void f64_mul(const bench_case* c) { bench_sink = k_dmul(c->ops); }
+static void f64_div(const bench_case* c) { bench_sink = k_ddiv(c->ops); }
+#else
 CHAIN(double, f64_add, +)
 CHAIN(double, f64_mul, *)
 CHAIN(double, f64_div, /)
+#endif
 #ifndef __riscv_flen
 CHAIN(float, f32_add, +)
 CHAIN(float, f32_mul, *)

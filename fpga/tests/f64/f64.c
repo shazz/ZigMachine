@@ -38,6 +38,7 @@ static uint64_t bits_of(double d) { uint64_t b; __builtin_memcpy(&b, &d, 8); ret
 #define I2(insn) __asm__ volatile(insn " %0, %1, %2" : "=r"(i) : "f"(a), "f"(b))
 
 static volatile uint64_t cell[2];
+double floor(double), ceil(double), trunc(double), nearbyint(double); /* cycles/zm_mathd.c, linked in */
 
 /* One vector's op on the FPU; *flags gets the fflags it raised. */
 static uint64_t run(const f64_vec* v, uint32_t* flags) {
@@ -76,6 +77,10 @@ static uint64_t run(const f64_vec* v, uint32_t* flags) {
             __builtin_memcpy(&s, &w, 4);
             __asm__ volatile("fcvt.d.s %0, %1" : "=f"(r) : "f"(s));
             break;
+        case OP_FLOOR: r = floor(a); break;
+        case OP_CEIL: r = ceil(a); break;
+        case OP_TRUNC: r = trunc(a); break;
+        case OP_NEAREST: r = nearbyint(a); break;
         default: /* OP_LDST: through a word the D$ holds, then out again */
             cell[0] = v->a;
             __asm__ volatile("fld %0, 0(%1)" : "=f"(r) : "r"(&cell[0]) : "memory");

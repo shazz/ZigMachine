@@ -30,6 +30,7 @@
 #include "bdisk.h"
 #include "bdiskapp.h"
 #include "bkos.h"
+#include "bcaps.h"
 #include "bcursor.h"
 #include "bdesk.h"
 #include "binput.h"
@@ -202,6 +203,7 @@ static uint32_t boot(void) {
     int sector = bbootsec_wanted(); /* the disk's boot sector runs before its cart (bbootsec.h) */
     host_boot_machine(&g_env);
     bdesk_boot(&g_env); /* the bitstream's desk capability, for hwDeskAvailable() */
+    bcaps_boot(&g_env); /* after it: the capability word the image may declare (bcaps_word.h) */
     bastro_boot(g_env.memory.data, g_env.memory.size); /* ASTROLABE's mailbox, if the bitstream has it */
     uint32_t post = bkos_boot(&g_env, bdiskapp_bootable); /* the variables, hwInit; KOS's POST before both */
     if (!sector && !post) host_boot_cart(&g_env);
@@ -231,6 +233,7 @@ int main(void) {
     diag_maybe(); /* the write-path diagnostic, when the ARM asked for one (bdiag.h) */
     printf("ZM ZMX %d\n", zm_zmx_probe()); /* 0: an older bitstream, ZM-X ops run as trap.c's twin */
     printf("ZM ZMX2 %d\n", zm_zmx2_probe()); /* 0: KESTREL (no v2): a ZM_ZMX2 image runs on trap.c */
+    zm_f64_check(); /* PEREGRINE's ZM_FPU=2 images only: "ZM F64 1", or a named stop on a core without D */
     board_state(ZM_CART_BOOTING);
     wasm_rt_init();
     wasm_rt_trap_t trap = wasm_rt_impl_try();

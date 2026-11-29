@@ -16,6 +16,7 @@ enum {
     OP_CVT_D_W, OP_CVT_D_WU, /* a's low word as int32 / uint32 -> double (exact) */
     OP_CVT_S_D, OP_CVT_D_S,  /* double -> f32 bits (rm); a's low word as f32 bits -> double */
     OP_LDST,                 /* fld then fsd of a through memory: every payload kept */
+    OP_FLOOR, OP_CEIL, OP_TRUNC, OP_NEAREST, /* cycles/zm_mathd.c, the system table's f64 rounding */
     N_OPS
 };
 

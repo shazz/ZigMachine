@@ -23,13 +23,19 @@
 # data, heap (the players' 3 MiB) and a 256 KiB stack in the window's top 4 MiB, under the
 # console ring and the debug mailbox page (cycles/snd_mailbox.h). The cart's own data moves
 # down to 16-28 MiB (board.mk HRV_LDFLAGS with ZM_AUDIO=snd).
-SND        := $(HCYC)/snd
+# SND_FPU=1 (PEREGRINE, R85 improvement 5): for a BARD core with the f32 FPU (vexgen `snd,...,fpu`,
+# SndNdD32Dyn8SxFpu): F instructions inside, the SOFT ABI outside (-mabi=ilp32), so the rv32i multilib, the
+# Zig jobs object and every call keep their ABI. Images go to build/hcycles/snd_fpu/; KESTREL's are unchanged.
+SND_FPU    ?= 0
+SSUF       := $(if $(filter 1,$(SND_FPU)),_fpu)
+SND        := $(HCYC)/snd$(SSUF)
 SOC_SND    := build/soc_hp_snd
 SND_CORE   := build/vexgen/VexRiscv_SndNd.v
 # The core has no divider (vexgen `nodiv`: DIV/REM trap), so everything it runs is Zmmul: MUL in
 # hardware, division through libgcc (__divsi3...), the libs from the rv32i multilib. Later -march wins.
-SND_ARCH   := -march=rv32i_zmmul -mabi=ilp32
-V_alignedz := $(V_aligned) -DZM_LOCAL_BASE $(SND_ARCH)
+SND_ARCH   := -march=rv32i$(if $(filter 1,$(SND_FPU)),f)_zmmul -mabi=ilp32
+ZV         := alignedz$(SSUF)
+V_$(ZV)    := $(V_aligned) -DZM_LOCAL_BASE $(SND_ARCH)
 RV_OBJDUMP ?= riscv64-unknown-elf-objdump
 SND_LDFLAGS := $(RV_ARCH) $(SND_ARCH) -Wl,--defsym=__flash=0x40E00000,--defsym=__flash_size=0x00200000 \
 	-Wl,--defsym=__ram=0x41C00000,--defsym=__ram_size=0x003EF000,--defsym=__stack_size=0x00040000 \
@@ -50,7 +56,7 @@ BJOB_ZIG   := -target riscv32-freestanding-none -mcpu=generic_rv32+zmmul -O Rele
 # The DIV/REM guard below still holds; the link keeps SND_ARCH's rv32i multilib.
 SND_NODIV  := -march=rv32im -mno-div
 SND_DEPS   := $(SND_COMMON) $(SND_PLAY) $(BJOB_DEPS) cycles/bsongs.c $(wildcard cycles/sound/*.h) cycles/snd_mailbox.h cycles/aud_state.h cycles/bscope.h cycles/bsndinfo.h gen/glass_cart.h \
-	$(AUD_HDRS) cycles/baudio.h $(CYC)/alignedz/common/aplayer.o $(HOST)/common/aplayer.h \
+	$(AUD_HDRS) cycles/baudio.h $(CYC)/$(ZV)/common/aplayer.o $(HOST)/common/aplayer.h \
 	$(HCYC)/gen/csr_addr.h $(HOST)/tutorial/cart.h
 
 # One sound image: $(1) = its name (play | bench), $(2) = extra sources, $(3) = extra flags.
@@ -61,7 +67,7 @@ $(SND)/$(1)/snd.elf: $(SND_DEPS) $(2) FORCE
 		$(RV_CC) $(SND_CFLAGS) $(SND_ARCH) $(3) $$$$(case $$$$s in (*/crsid.c) echo "$(SND_NODIV)";; esac) \
 			-c $$$$s -o $$(@D)/o/$$$$(basename $$$$s).o || exit 1; done
 	$(ZIG) build-obj $(BJOB_ZIG) --cache-dir $$(@D)/zig-cache $(BJOB_SRC) -femit-bin=$$(@D)/o/bjob.zig.o
-	$(RV_CC) $(SND_LDFLAGS) -o $$@ $$(@D)/o/*.o $(CYC)/alignedz/common/aplayer.o -lm
+	$(RV_CC) $(SND_LDFLAGS) -o $$@ $$(@D)/o/*.o $(CYC)/$(ZV)/common/aplayer.o -lm
 	! $(RV_OBJDUMP) -d $$@ | grep -qP '\t(divu?|remu?)\t' || (echo "$$@: a DIV/REM, which the sound core traps"; rm $$@; exit 1)
 $(SND)/$(1)/snd.bin: $(SND)/$(1)/snd.elf
 	$(RV_OBJCOPY) -O binary $$< $$@
