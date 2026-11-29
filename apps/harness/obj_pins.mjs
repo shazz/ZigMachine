@@ -38,3 +38,7 @@ export const PINS_NEST = {
     nest_flat: { object: "4", mode: 0, frames: 35, hash: "fa3238d6ab93165a" },
     nest_dots: { object: "4", mode: 6, frames: 25, hash: "8dbd0d45237571d0" },
 };
+
+// The glow plane (plane 0, the radial blur) of the icosahedron in FLAT at frames 60 and 120 (FEEDBACK:
+// the streaks build) / frame 60 and 120 (MULTIPASS): sha256 first 16 hex of the 320x200 plane.
+export const PINS_BLUR = { feedback: ["b03d9162c0f1244b", "66e28d98ca688382"], multipass: ["eaa1609fd94369bd", "14edaa7b2a705748"] };
