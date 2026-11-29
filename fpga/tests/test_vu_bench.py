@@ -3,7 +3,7 @@
 The VU's program is the racer's own Zig source (apps/zig/scenes/racer/vubench.zig through apps/zig/racer_vu.zig),
 built rv32im with ZM-X's mulsh (tests/vu/build.sh); the VU netlist (vexgen `VuD16Dyn8SxZmxT`) runs it in Verilator
 on tests/tb/dcache_tb.cpp with a 32-cycle read wait (a D$ miss ~48 cycles, the board's DDR). On a real track at
-its eight fixed poses: the transform kernel over every vertex, then visibility, collect and sort. Every count and
+its eight fixed poses and four cockpit views (the near plane's clip and its i64 divide): the transform kernel over every vertex, then visibility, collect and sort. Every count and
 CRC the core reports must equal the native host's build of the same source (apps/zig/racer_vu_host.zig).
 ZM_RTL_BREAK=1: the program built with mulsh16 as the Q15 op (VU_BREAK=mulsh) must be caught.
 
@@ -26,7 +26,7 @@ ZIG = os.environ.get("ZIG", str(Path.home() / ".local/zig/0.16.0/zig"))
 NETLIST = FPGA / "build/vexgen/VexRiscv_VuD16Dyn8SxZmxT.v"
 TRACK = ROOT / "apps/zig/assets/screens/racer/oval.ktrk"
 TOOLS = [t for t in ("verilator", "riscv64-unknown-elf-gcc") if shutil.which(t) is None]
-WORDS, POSES = 13, 8
+WORDS, POSES = 13, 12  # vubench.zig: the 8 fixed poses + 4 cockpit views
 CYCLE_WORDS = range(4)  # the stage cycles: 0 on the host
 
 
@@ -85,6 +85,7 @@ def test_vu_runs_the_racer_bit_exact() -> None:
     assert _results(core) == _results(host)
     assert all(core[k * WORDS + 6] > 0 for k in range(POSES)), "every pose keeps polygons"
     assert all(core[k * WORDS + 2] > 0 for k in range(POSES)), "the core's cycle counter ran"
+    assert sum(core[k * WORDS + 10] for k in range(POSES)) >= 30, "the clip (and its i64 divide) ran"
 
 
 @pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="the break tests run with ZM_RTL_BREAK=1")

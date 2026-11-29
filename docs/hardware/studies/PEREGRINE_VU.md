@@ -17,8 +17,10 @@ With POLY, C + A = 2.23 Mc is ~75 % of the OSD frame, all on ZIGGY.
 
 ## 2. Profile: where C + A goes
 
-**Model** (`apps/harness/frame_cost.mjs` with the names twin, the same paused DXBAY POL frame off the local 32X disk;
-the model's cart Mc agree with the board's C + A within 2 %: 2.26 vs 2.23):
+**Model only** (`apps/harness/frame_cost.mjs` with the names twin, a paused DXBAY POL race frame off the local 32X disk,
+not the board's own frame; C and A are not split separately). Its geometry regions sum to 2.26 Mc, close to the board's
+C + A of 2.23, but 0.45 of that is mulsh billed as ROM calls, which the board runs as one op: the split below is the
+model's shape, not a calibration:
 
 | region (cart, Mc a frame) | Mc | what |
 |---|---|---|
@@ -43,17 +45,23 @@ poses, R 8 (cycles; pose 0 also builds tilecull's spheres once per track and is 
 |---|---|---|
 | transform kernel, a vertex (every vertex of the track) | 198-252 | **158-200** |
 | collect, a pose (500-780 polygons kept, 1,400-1,950 faces, 1,900-2,700 vertices) | 1.04-1.46 M | **0.95-1.32 M** |
-| collect a kept polygon | 1,780-2,080 | **1,640-1,890** |
+| collect a kept polygon | 1,750-2,200 | **1,590-2,000** (mean ~1,820) |
 | collect a transformed vertex | 534-554 | **483-502** |
 | sort | 32-38 k | 32-38 k |
-| collect, read wait 0 instead of 32 (plain) | -10 % | |
+| collect, read wait 0 instead of 32 (plain rv32im on `VexRiscv_I16w2D16w2`, not the VU netlist) | -10 % | |
 
-- **Compute-bound, not memory-bound**: removing the DDR latency altogether saves only ~10 % of collect. A scratchpad that
+- **Stores decide the bus design.** The core's D$ is write-through, so every store reaches the bus. ZM-X runs with the
+  store held 2 cycles (the posted-store board's ~2.3 a store): collect +4 % (0.99-1.38 M); held 18 (a blocking DDR
+  write, KESTREL before posted stores): collect **+80 %** (1.78-2.51 M), transform 197-237 a vertex. So the VU's port
+  needs a posted-store buffer like ZIGGY's HP0 (soc/zm_hp_posted.py, 8 deep), or its write-heavy arrays (the vertex
+  cache entries, the records) in the scratchpad.
+- **Read latency is not the limit**: removing the DDR read latency altogether saves only ~10 % of collect. A scratchpad that
   holds the track would buy little; the cycles are instructions (~180 a transformed vertex on the plain core: 9 mulsh
   of mul + mulh + 3 shifts, outcodes, a clz in 5 compares and the Newton rcp, project).
-- **Faster than ZIGGY on the same work [e]**: ZIGGY's city flyby collect was 2.21 Mc for ~830 polygons (board, paused,
-  ~2,660 cycles a kept polygon, the wasm translated to rv32); the VU's native rv32 Zig is ~1,750 a polygon: ~1.5x.
-  Not the same views: the board side of the VU path measures it properly.
+- **Faster than ZIGGY on the same work [e]**: frame_cost on the cart at the same 8 CITY poses, R 8 (the very same kept
+  polygon counts: 776, 563, 698, 743, 753, 502, 780, 568) estimates ZIGGY's visibility + collect at 1.67-2.35 Mc a pose
+  (the wasm translated to rv32, mulsh as ROM calls left out), against the VU's 0.95-1.32 M: **~1.6-1.8x** by the model
+  (the board's city flyby collect, 2.21 Mc for ~830 polygons, agrees in size). The board side of the VU path decides.
 - **Bit-exact**: all 8 poses x 9 counts/CRCs (the transformed entries of every vertex; every kept record in sorted order
   with its key) equal the native host's build of the same source, plain and ZM-X.
 
@@ -99,8 +107,8 @@ tightly coupled data port at 0x9E000000 (ZmTcm.scala) for the scratchpad.
 |---|---|---|---|---|---|
 | ZmVu_VexRiscv (core alone, its caches) | 2,410 | 1,474 | 12 | 4 | +0.087 ns |
 
-Closes at 111.1 MHz out of context with little margin; inside the SoC the fallbacks are `relaxpc` or the static
-predictor.
+The core alone, its TCM and bus ports unconstrained: **the block is not timed yet**, and +0.087 ns is under the
+project's +0.2 ns margin. Inside the SoC the fallbacks are `relaxpc` or the static predictor.
 
 ## 5. The SoC plan (not built yet)
 
@@ -116,8 +124,10 @@ predictor.
 - **Coherence**: the VU's D$ is write-through; it drops its D$ when a job starts (the cart wrote its inputs) and its
   stores are posted on its port, so the job's `done` word is written after a fence. ZIGGY drops its D$ when it sees
   `done` (as BARD jobs do), and the POLY op starts only after that.
-- **BRAM**: core 12 tiles (I$ + D$) + scratchpad 4 = 16 tiles, against the ~6 the plan held for VU1: the extra comes from
-  BARD's D$ going back to 16 KB (~5) and the I$ replacing the program memory.
+- **BRAM: a shortfall, the lead's call.** Core 12 tiles (I$ + D$) + scratchpad 4 = 16, against the ~6 the plan held
+  for VU1 plus ~5 freed by BARD's D$ going back to 16 KB = 11, and the plan's margin was ~3 tiles. Options: an 8 KB D$
+  (the measured read latency costs ~10 %), an 8 KB I$ (the geometry code is ~25 KB: to measure), or the z-buffer's 32
+  tiles later (the first to drop in phase A's plan).
 
 ## 6. Prediction (DXBAY POL race, from the cycle counts) [e]
 
@@ -128,14 +138,24 @@ predictor.
 - So the frame is **VU- and ZIGGY-bound about equally, ~1.6-1.8 Mc: ~45-60 fps** against 30.1 (the board's 60 fps
   threshold is 1.75-2.1 Mc). The next lever after that is the VU's per-polygon path (records, cache lookups), then the MAC.
 
-## 7. Proofs and tests
+## 7. Risks
 
-- `fpga/tests/test_vu_bench.py`: the VU netlist runs `vubench.zig` (OVAL, 8 poses) = the native host, word for word;
+- The cars (A, 0.92 of the 2.23 Mc) have not run on the VU yet: that half of the prediction is extrapolated.
+- ACP is unverified: its writes must be visible to HP0 (ZIGGY) and HP2 (CHISEL) readers in order. Sharing HP2 with
+  CHISEL is the safe default.
+- One frame of latency needs a full-size POLY list (MAXP x 40 = ~245 KB, perhaps two): the 32X card's cart RAM is
+  already tight. The list is carved at the path's first use; no room = the CPU path.
+- The sort moved to the VU against the brief (section 3.1).
+- Without posted stores on its port the VU loses ~80 % on collect (section 2): the posted buffer is not optional.
+
+## 8. Proofs and tests
+
+- `fpga/tests/test_vu_bench.py`: the VU netlist runs `vubench.zig` (OVAL, 8 fixed poses + 4 cockpit views at the cockpit's near plane, >= 30 polygons clipped) = the native host, word for word;
   ZM_RTL_BREAK=1: the program with mulsh as the Q15 op (`VU_BREAK=mulsh`) is caught.
 - The cart's wasm is byte-identical with the VU code paths in the source (`fx.zig`'s mulsh is comptime-gated on the VU's
   root declaring `vu_zmx`).
 
-## 8. Next
+## 9. Next
 
 1. Whole frames: the job descriptor + knob block + layout hash; the snapshot test (a paused race frame's cart memory
    loaded at address 0 of the VU testbench, its kept list and keys compared with the cart's), cockpit and city frames.

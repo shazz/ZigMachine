@@ -6,7 +6,7 @@
 // poses; each pose reports its stage cycles (the Clock: the core's counter, 0 on the host) and CRCs
 // of what the stages wrote, so the two builds are compared word for word.
 //
-// Per pose: the transform kernel (xf.get over EVERY vertex of the track: rotate, outcodes, guard,
+// Poses: the 8 fixed ones, then 4 cockpit views at the cockpit's near plane. Per pose: the transform kernel (xf.get over EVERY vertex of the track: rotate, outcodes, guard,
 // rcp + project), then the frame's visibility, collect (cull + transform through the cache + clip +
 // key + push) and sort, as view.zig runs them. No ZigOS import.
 // --------------------------------------------------------------------------
@@ -17,7 +17,8 @@ const frame = @import("frame.zig");
 const trk = @import("trk.zig");
 const xf = @import("xform.zig");
 
-pub const POSES = 8;
+/// The 8 fixed poses, then 4 cockpit views at the cockpit's near plane (the clip's worst case: near-plane splits).
+pub const POSES = 12;
 pub const R = 8; // the draw distance a 32X race runs
 /// Words a pose reports: cycles of the transform kernel, of visibility, collect and sort; the vertices,
 /// kept polygons and the collect's other counts; the CRCs of the transformed entries and of the frame.
@@ -87,8 +88,10 @@ pub fn run(comptime Clock: type, blob: []align(4) const u8, mem: []u8, out: *[PO
     if (arenaBytes(t.verts.len, t.faces.len) > mem.len) return error.NoRoom;
     var f = frameIn(&ar, t.verts.len, t.faces.len);
     for (0..POSES) |k| {
-        const v = cam.view(cam.fixedPose(&t, @intCast(k)));
-        clip.near = clip.NEAR;
+        const cockpit = k >= cam.POSES;
+        const p = if (cockpit) cam.lapPose(&t, @intCast((k - cam.POSES) * (cam.LAP_FRAMES / 4)), .cockpit) else cam.fixedPose(&t, @intCast(k));
+        const v = cam.view(p);
+        clip.near = if (cockpit) clip.NEAR_COCKPIT else clip.NEAR;
         const o = out[k * WORDS ..][0..WORDS];
         f.cache.next();
         const c0 = Clock.now();
