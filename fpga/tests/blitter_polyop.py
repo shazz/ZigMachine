@@ -1,7 +1,7 @@
 """Randomised CHISEL POLY ops (HW 1.21.0, R85 phase B: PEREGRINE's CHISEL S2) in the blitter script format, mixed
 with AFFINE and the v1 ops so stale registers cross between them. Polygon lists are written to cart RAM with `m`
 lines: convex hulls of 3..9 Q4 vertices (test_rtl_polyspan.py's shapes), now and then a record with a vertex
-count the op skips (0, 2, 10), a misaligned list or one running off cart RAM (refused), on random textures,
+count the op skips (0, 2, 10..255), a misaligned list or one running off cart RAM (refused), on random textures,
 minterms, keys and clips. The RTL is built with POLY = 1 (test_rtl_blitter.py)."""
 
 from blitter_scripts import Script
@@ -22,7 +22,7 @@ class PolyScript(TexScript):
             at = mm.CART_RAM_TOP - REC * max(n, 1) + 4
         for k in range(min(n, 24)):  # the rest of a long list is whatever memory holds (its counts mostly skip)
             pts = [(x // 4, y // 4) if r.random() < 0.5 else (x, y) for x, y in _shape(r)][:9]
-            nv = len(pts) if r.random() > 0.05 else r.choice([0, 2, 10])
+            nv = len(pts) if r.random() > 0.15 else r.choice([0, 2, 10, 12, 15, 255])  # skipped: never drawn
             rec = at + REC * k
             self.lines.append(f"m16 {rec:#x} {nv | r.randrange(256) << 8:#x}")
             self.lines.append(f"m16 {rec + 2:#x} 0")

@@ -129,7 +129,7 @@ module zm_blit_tex #(parameter POLY = 0) (
             end
             POP: if (pol) begin  // POLY: a whole span a clock from the generator, or the end of the list
                 if (sp_v) begin
-                    x <= px0; xe <= px1 < cx1 ? px1 : cx1; y <= {{2{sp_y[15]}}, sp_y};
+                    x <= px0; xe <= px1; y <= {{2{sp_y[15]}}, sp_y};   // px1 <= cx1: the generator's w is cx1
                     u <= {8'd0, sp_c, 16'd0}; v <= 32'd0; du <= 32'd0; dv <= 32'd0; rs <= 2'd0; st <= ROW;
                 end else if (sp_fin) st <= FLUSH;
             end else if (q_v) begin  // AFFINE: one span word a clock

@@ -268,7 +268,7 @@ from its upper end with one exact slope (`@divTrunc`, `<< 4` wrapped, clamped to
 through the minterm, the key, the clip and `CYCLES` as AFFINE. Only in a CHISEL built with `POLY = 1`
 (`zm_blit_tpoly` + `zm_blit_poly` feeding `zm_blit_tex`'s walker; SocParams `chisel_poly`); with `POLY = 0` (KESTREL)
 `COMMAND` 8 is an unknown op and draws nothing, so carts ask capability bit 8 first. Cost (xc7z020, 9 ns, routed):
-+928 LUT, +698 FF, +5 DSP over the `POLY = 0` CHISEL; an edge takes 40 clocks (the divide), a span 4 before the
++926 LUT, +698 FF, +5 DSP over the `POLY = 0` CHISEL; an edge takes 40 clocks (the divide), a span 4 before the
 walker draws it.
 
 ---

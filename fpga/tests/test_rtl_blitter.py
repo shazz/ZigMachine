@@ -167,11 +167,11 @@ MUTANTS = [
     # POLY (HW 1.21.0): the list's size, the record walk, the span's texel and clip, the end of the op
     ("poly_list_size_as_affine", "zm_blit_chk.v", "is_pl ? {nspan, 5'b00000} + {2'd0, nspan, 3'b000}", "is_pl ? {2'd0, nspan, 3'b000} + {3'd0, nspan, 4'b0000}"),
     ("poly_fetch_six_words_a_record", "zm_blit_tfetch.v", "(gp ? {2'd0, nspan, 3'b000} : {3'd0, nspan, 2'b00})", "{3'd0, nspan, 2'b00}"),
-    ("poly_bad_count_drawn", "zm_blit_tpoly.v", "GO: st <= n >= 4'd3 && n <= 4'd9 ? WAIT : NEXT;", "GO: st <= WAIT;"),
+    ("poly_bad_count_drawn", "zm_blit_tpoly.v", ".start(st == GO && n >= 4'd3 && n <= 4'd9)", ".start(st == GO)"),
     ("poly_texel_from_v", "zm_blit_tex.v", "u <= {8'd0, sp_c, 16'd0}; v <= 32'd0;", "u <= 32'd0; v <= {8'd0, sp_c, 16'd0};"),
-    ("poly_right_clip_ignored", "zm_blit_tex.v", "xe <= px1 < cx1 ? px1 : cx1;", "xe <= px1;"),
+    ("poly_right_clip_ignored", "zm_blit_tpoly.v", ".w(cx1[15:0])", ".w(16'sd32767)"),
     ("poly_ends_after_one_polygon", "zm_blit_tpoly.v", "st <= left == 16'd1 ? FIN : HDR;", "st <= FIN;"),
-    ("poly_rows_from_the_plane_top", "zm_blit_tpoly.v", ".y_min(cy0[15:0])", ".y_min(16'sd0)"),
+    # (the generator's rows [cy0, cy1) only save clocks: the walker skips rows outside the clip as for AFFINE)
 ]
 
 
@@ -322,9 +322,11 @@ def test_a_broken_rule_is_caught(name: str, file: str, old: str, new: str, oracl
     (work / "rtl/blitter" / file).write_text(text.replace(old, new))
     exe = build_tb(work, work)
     # random first; deep (reads 16-31 clocks late, many in flight) only if random missed it
+    # a POLY rule first on the POLY script (the others never run COMMAND 8): minutes, not an hour
+    order = sorted(SCRIPTS, key=lambda n: n != "poly1") if name.startswith("poly_") else list(SCRIPTS)
     caught = any(
         _run([str(exe), f"{n}.txt", str(oracle[n]), mode, "11"]).returncode != 0
         for mode in ("random", "deep")
-        for n in SCRIPTS
+        for n in order
     )
     assert caught, f"{name} went unnoticed"

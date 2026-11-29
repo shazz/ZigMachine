@@ -37,14 +37,14 @@ texture as per-span `u0, v0`) need no CPU edge walk.
   (`.v` modulo LiteX's hierarchy comment order, `.xdc`/`.ys`/build script byte for byte). POLY = 0 synthesises to
   4,255 LUT / 2,883 FF (was 4,257 / 2,883: the same logic re-optimised) and runs every existing CHISEL script.
 - **Cost** (OOC xc7z020, 9 ns, placed and routed): CHISEL POLY = 0 **4,114 LUT / 2,885 FF / 0.5 BRAM / 24 DSP,
-  WNS +0.542**; POLY = 1 **5,042 LUT / 3,583 FF / 0.5 BRAM / 29 DSP, WNS +0.402** (the worst path is TRIANGLE's,
-  not POLY's): **+928 LUT, +698 FF, +5 DSP** for the op.
+  WNS +0.542**; POLY = 1 **5,040 LUT / 3,583 FF / 0.5 BRAM / 29 DSP, WNS +0.393** (the worst path is TRIANGLE's,
+  not POLY's): **+926 LUT, +698 FF, +5 DSP** for the op.
 - **Software**: the machine draws POLY (`machine/blitter_poly.zig`, the emitter's walk, checked span for span
   against `poly.zig` by `tests/polyspan_ref`), `zg.chisel_poly.fill()`, and the racer's key `/` (polysink.zig: the
   kept polygons as records, shadows and smoke still through the AffineSink after a flush and a sync).
 - **Proof**: `racer_poly.mjs` (in the racer gate): POLY = the CPU fill byte for byte at the 16 poses (and their
   pins) and in a race frame with the pack, capabilities off falls back to AFFINE; `test_rtl_blitter.py` with a
-  POLY script (600 ops, 300 POLY) RTL = machine in its fast, random and deep memories, POLY's 7 mutants, the
+  POLY script (600 ops, 300 POLY) RTL = machine in its fast, random and deep memories, POLY's 6 mutants, each caught (three first tries were equivalent and replaced: the walker already skips rows outside the clip, the generator already ends spans at the clip's right edge, and the start is gated on the count), the
   POLY = 0 build on every other script; `test_rtl_polyspan.py` as in step 1.
 - **Why opt-in, not the racer's default yet**: the board firmware does not clear capability bits (ABI_RULES §5:
   every board reports every bit), so a KESTREL card would think it has POLY and draw nothing; and POLY cannot hand
