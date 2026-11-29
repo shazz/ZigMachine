@@ -73,7 +73,10 @@ The board SoC sim (`tools/hp_sim_split.py tutorial --f64 --frames 6 --every 6`, 
 ZIGGY + BARD's FPU, ZM_FPU=2 + SND_FPU=1 split images, 34 min under sim-b): boots with `ZM F64 1`, runs to the end,
 no underrun, the hashes equal scene_hash.mjs's and the native host's. `make board-split ZM_FPU=2 SND_FPU=1
 ZM_AUDIO=snd` builds the card's system image (build/hcycles/split/board_snd_fpud/sys.bin) and the shelf's carts.
-`./build.sh --only raytrace`: all 10 harness jobs pass.
+`./build.sh --only raytrace`: all 10 harness jobs pass. The same ZM_FPU=2 image on a model with KESTREL's f32 ZIGGY
+(I16w2D16w2SealFpuZmxE): `ZM ZMX 1`, `ZM ZMX2 1` (trap.c's twins), `ZM F64 0`, "this image is PEREGRINE's (RV32D) and
+the core has no D", `ZM END 3`: the loud stop the ADR relies on. Neither sim ran cart f64 (tutorial has none) and
+the bench cart was built, not run: the f64 arithmetic itself is the core testbench's (tests/test_f64.py).
 
 ## Out of context (xc7z020, the core alone, placed and routed)
 
