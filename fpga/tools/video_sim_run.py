@@ -115,7 +115,11 @@ def main() -> int:
     ap.add_argument("--mutant-only", action="store_true", help="only the mutant builds")
     ap.add_argument("--mutants", default=",".join(MUTANTS), help="which mutant builds")
     ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--soc", type=Path, help="the sim SoC's build directory (default build/soc_video)")
     a = ap.parse_args()
+    if a.soc is not None:  # e.g. `uv run python -m soc.video_sim --overlap 3 --out build/soc_video_ovl3`
+        global SOC
+        SOC = a.soc.resolve()
     bad = 0 if a.report_only else run_all(a)
     video_sim_report.main()
     return 1 if bad else 0
