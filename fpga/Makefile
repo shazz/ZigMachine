@@ -113,11 +113,12 @@ vexgen-peregrine:
 		I16w2D64w4SealFpuZmx2E:16384:2:65536:4:seal,fpu,zmxearly,zmx2
 
 # PEREGRINE R85 improvement 5: ZIGGY with RV32D (vexgen `double`: FpuPlugin withDouble, the D$ 64 bits wide
-# behind vexgen/src/main/scala/zm/ZmDBus64.scala's 32-bit Wishbone) on improvement 3's D$ + ZM-X v2, and
+# behind vexgen/src/main/scala/zm/ZmDBus64.scala's 32-bit Wishbone; `fpupipe` and `roundpipe`: the timing)
+# on improvement 3's D$ + ZM-X v2, and
 # BARD with the f32 FPU and a 32 KiB D$. tests/test_f64.py runs every FpuD netlist.
 .PHONY: vexgen-peregrine-f64
 vexgen-peregrine-f64:
-	vexgen/gen.sh I16w2D32w4SealFpuDZmx2E:16384:2:32768:4:seal,double,zmxearly,zmx2 \
+	vexgen/gen.sh I16w2D32w4SealFpuDZmx2EPR:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe \
 		SndNdD32Dyn8SxFpu:16384:2:32768:2:snd,nodiv,dynpred,h8,shex,fpu
 
 # --- plan step 0b-i: the native host (host/README.md) ----------------------

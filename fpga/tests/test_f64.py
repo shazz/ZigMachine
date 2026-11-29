@@ -25,7 +25,7 @@ SRC = FPGA / "tests" / "f64"
 BUILD = FPGA / "build" / "tests" / "f64"
 VEXGEN = FPGA / "build" / "vexgen"
 TB = FPGA / "tests/tb/dcache_tb.cpp"
-D_CORES = sorted(p.stem.removeprefix("VexRiscv_") for p in VEXGEN.glob("VexRiscv_*FpuD*.v") if "Brk_" not in p.stem)
+D_CORES = sorted(p.stem.removeprefix("VexRiscv_") for p in VEXGEN.glob("VexRiscv_*FpuD*.v"))
 PLAIN = "I16w2D32w4SealFpuZmx2E"  # improvement 3's core: the f32 FPU, no D
 MUTANTS = ["wide_one_beat", "halves_swapped", "io_both_words"]  # ZmDBus64's break_ names
 # sign injections of a NaN rs1 whose b would change its sign (f64_gen.c's 3 NaN edges): FpuCore keeps it
@@ -141,7 +141,7 @@ def test_a_broken_reference_is_caught(brk: int) -> None:
 @_BREAK
 @pytest.mark.parametrize("mut", MUTANTS)
 def test_a_broken_bridge_is_caught(mut: str) -> None:
-    name = f"I16w2D32w4SealFpuDZmx2EBrk_{mut}"
+    name = f"F64Brk_{mut}"  # no "Zmx2" or "FpuD" in the name: test_zmx2's and this file's globs skip it
     if not (VEXGEN / f"VexRiscv_{name}.v").exists():
         spec = f"{name}:16384:2:32768:4:seal,double,zmxearly,zmx2,brk={mut}"
         subprocess.run([str(FPGA / "vexgen/gen.sh"), spec], check=True, capture_output=True)

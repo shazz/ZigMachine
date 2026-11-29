@@ -2425,9 +2425,10 @@ rv32imf/ilp32f multilib. f64 arithmetic, compares, conversions and sqrt are the 
 calling convention is KESTREL's, so every cart image built for KESTREL's FPU binds a ZM_FPU=2 system unchanged,
 and a ZM_FPU=2 cart binds KESTREL's system's table. The failure that is left is loud: a ZM_FPU=2 image on a core
 without D prints `ZM F64 0` and stops (trap.c `zm_f64_check`) before any D instruction could die unnamed.
-Measured in the core testbench (tests/f64/bench.c, cycles): a call passing and returning one double costs 69.1
-(ilp32f) against 25.0 (ilp32d), and the D chains are the same under both (add 9.0, mul 10.0, div 34.9, sqrt 60.9).
-**Alternatives considered:** ilp32d with every object rebuilt: ~44 cycles less a double crossing a call, but a
+Measured in the core testbench (tests/f64/bench.c, cycles, the release candidate core ...FpuDZmx2EPR): a call
+passing and returning one double costs 75.1 (ilp32f) against 26.1 (ilp32d), and the D chains are the same under
+both (add 9.0, mul 10.0, div 35.9, sqrt 61.9).
+**Alternatives considered:** ilp32d with every object rebuilt: ~49 cycles less a double crossing a call, but a
 KESTREL-built cart on a PEREGRINE system (or the reverse) passes doubles in the wrong registers, silently; it
 would need a header ABI tag and a refusal, and two cart images per cart for the SDK. Soft ABI (ilp32) with D
 inside: floats cross in integer registers too, unlike KESTREL's FPU images. Emulating D on KESTREL in trap.c: no
@@ -2436,4 +2437,6 @@ inside: floats cross in integer registers too, unlike KESTREL's FPU images. Emul
 double); wasm2c's f64 loads and stores go through the stack as two words (zm_variant.h, ~19 cycles; a typed f64
 access path is a follow-up). picolibc's double libm (floor ...) stays its integer code. If PEREGRINE ever gets its
 own cart images only, ilp32d can be revisited with the tag. VexRiscv's FMA is not fused and sign injection keeps a
-NaN's sign (tests/f64/f64.c): -ffp-contract=off stays, and wasm has no fma.
+NaN's sign (measured in f64 by tests/f64/f64.c; FpuCore's code does the same for f32): -ffp-contract=off stays, and
+wasm has no fma. `ziggy_f64` is declared by the system image (cycles/bcaps.c), so a KESTREL-built cart image on a
+ZM_FPU=2 system reads 1 while its own f64 is soft-float: right, only slow (RAYTRACE's key 6 then runs at soft speed).

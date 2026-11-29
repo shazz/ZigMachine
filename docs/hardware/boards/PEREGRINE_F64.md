@@ -12,15 +12,16 @@ regenerate byte for byte and its images are unchanged. Netlists: `make -C fpga v
   1/2/4-byte access (an IO register's neighbour is never read), two beats for `fld`/`fsd`.
 - **`fpupipe`** (`ZmFpuPipe.scala`): a register on the CPU -> FpuCore command. Out of context the D core's
   worst path ran from the decoded instruction through the command into the scoreboard write (-1.31 ns at 9 ns).
-  No cycle cost on a dependent chain. Improvement 3's f32 core has the same path as its worst at 111.1 MHz
-  (+0.121 there, +0.009 in build A below): `fpupipe` is a candidate fix for it too.
+  No cycle cost on a dependent chain. Build A's worst path (improvement 3's f32 ZIGGY, +0.009) is that same
+  path, so `fpupipe` is a candidate for the f32 core too (improvement 3's own +0.121 path went through the
+  commit stream instead).
 - **`roundpipe`** (`vexgen/patches/fpucore_round_pipe.patch`, `FpuParameter.roundPipe`): FpuCore's rounding
   computes the subnormal shift count from the merged value before its input register (the f64 exponent
   subtract + compare headed an 18-level, 10.5 ns path), and the divider's and square root's results are
   registered into the merge (+1 cycle on those two). gen.sh builds a patched COPY of the pinned VexRiscv
   (`build/vexgen_src/`); the patch's edits sit on existing lines, so every core without it is the same netlist.
   The release candidate is `I16w2D32w4SealFpuDZmx2EPR` (improvement 3's D$ 32 KiB 4-way + ZM-X v2, + D, both).
-- **Two VexRiscv deviations** (f32 too, measured by tests/f64): the FMA is not fused (the product is rounded
+- **Two VexRiscv deviations** (measured in f64 by tests/f64; FpuCore's code does the same for f32): the FMA is not fused (the product is rounded
   first, up to ~100 ulp after a cancellation: nothing emits it, `-ffp-contract=off` and wasm has no fma), and
   sign injection of a NaN keeps the NaN's sign (`-x`, `fabs` of a NaN).
 
@@ -34,6 +35,7 @@ regenerate byte for byte and its images are unchanged. Netlists: `make -C fpga v
 | f32 add / mul | 9.0 / 10.0 | 9.0 / 10.0 |
 | f32 div / sqrt | 21.0 / 32.0 | **36.0 / 61.9** (the divider is sized for 53 bits: a regression for f32 carts) |
 | a call passing and returning a double | | 75.1 (ilp32f, the image ABI) / 26.1 (ilp32d) |
+| (the rows above: the release candidate ...FpuDZmx2EPR) | | |
 | a wasm f64 load (zm_variant.h: two lw through the stack) + add | | 28.1 |
 
 The ZIGGY bench's f64.* rows run `k_dadd/k_dmul/k_ddiv` on a ZM_FPU=2 image (`fpu=2` in its info line), so the
@@ -41,7 +43,9 @@ board should read ~9 / 10 / 36 cycles (R97: compare cycles, not the card's µs).
 
 RAYTRACE's tracer, natively on the core (`tests/f64/rtbench/run.sh`, Zig straight to RV32, cycles a first-picture
 sample): improvement 3's f32 core Q16.16 19,976 / f32 6,051 / soft f64 220,695; the RV32D core f32 8,095 (+34 %, the
-divider and square root) / **f64 8,147**. So on PEREGRINE mode 6 (f64) costs what mode 2 (f32) does on the same core.
+divider and square root) / **f64 8,147**: mode 6 costs about what mode 2 does on the same core. The f64 leg is
+built ilp32d (Zig's default with D); the cart's ilp32f pays ~49 cycles more for each double crossing a call, and its
+f64 loads go through the stack (~19), so the cart's mode 6 lands above mode 2 by an unmeasured margin.
 
 ## The ABI (docs/project/DECISIONS.md 2026-11-28 "PEREGRINE's f64 ABI")
 
@@ -115,8 +119,8 @@ with D takes 18 tiles instead of 27 out of context), +7 DSP. BRAM: ~45 + improve
 +2 DSP, +0.233 ns at 9 ns (KESTREL's BARD +0.363); in build A the SoC still meets 111.1. Its players: `make SND_FPU=1`
 (F inside, soft ABI outside): the play image's f32 work becomes 118 FPU instructions where KESTREL's image calls
 libgcc (`__mulsf3` x35, `__eqsf2` x26, `__gesf2` x22, `__divsf3` x16 ...: audioRender 38 calls, the mixer's f2151 40).
-Not measured in the sim: `make snd-bench` does not link on this tree for either flavour (its image overflows BARD's
-2 MiB code region by 9,552 bytes, KESTREL's flags too: a pre-existing limit, not this branch). The board's OSD BARD %
+NOT MEASURED: `make snd-bench` does not link on this branch for either flavour (its image overflows BARD's 2 MiB
+code region by 9,552 bytes with KESTREL's flags too; not checked on main). The board's OSD BARD %
 is the measurement (board plan step 4).
 
 ## Board plan (for Matt: the lead uploads, the OSD is read)
@@ -128,9 +132,11 @@ is the measurement (board plan step 4).
 2. ZIGGY bench (`make native-cart NAME=bench ZM_FPU=2`, info `fpu=2`): f64.add / mul / div ~9 / 10 / 36 cycles
    (today 142.8 / 272.5 / 557.5), f32.div ~36 (today 21). Read in cycles (R97).
 3. RAYTRACE: key 6 = F64 FLOAT ON ZIGGY (with a ZM_FPU=2 image; on KESTREL or a ZM_FPU=1 image the name line says it
-   needs PEREGRINE's f64 FPU). Expected: mode 6 about mode 2's cycles a pixel on the same bitstream (rtbench: 8,147 vs
-   8,095 a sample), and mode 2 ~25 % slower than on improvement 3's f32 core (the divider). With mode 2 on KESTREL's
-   FPU at ~12,000 cycles a pixel, mode 6 ~16,000-19,000 cycles a pixel: ~5,000-6,000 px/s at 100 MHz (the HUD's px/s
+   needs PEREGRINE's f64 FPU; a KESTREL-built ZM_FPU=1 cart image on a ZM_FPU=2 system reads the bit as 1 and runs
+   key 6 at soft-float speed: the bit is the system image's). Expected: mode 6 about mode 2's cycles a pixel on the
+   same bitstream or somewhat above (rtbench: 8,147 vs 8,095 a sample natively; the cart's ilp32f calls and stack
+   loads come on top), and mode 2 ~25-35 % slower than on improvement 3's f32 core (the divider). With mode 2 on
+   KESTREL's FPU at ~12,000 cycles a pixel, mode 6 ~16,000-22,000 cycles a pixel: ~4,500-6,000 px/s at 100 MHz (the HUD's px/s
    is tracing time; on a 111.1 MHz card read cycles or OSD time, not the cart's µs, R97). Today's f64 on ZIGGY
    (ASTRO soft side) is ~36x slower than f32.
 4. BARD: the OSD's BARD % on wow_scroller (130 % of a core on KESTREL), an MP3 cart and a SID/SAP cart, this bit
