@@ -94,8 +94,13 @@ static void chains(void) {
 /* Encodings next to v2 that are none: each must trap and leave rd alone. */
 static void illegal(void) {
     uint32_t a = 0x01020304u, b = 0x05060708u, r[N_ILLEGAL] = {
+#ifdef ZMX3_CORE /* funct7 12..15 are ZM-X v3's on a Zmx23 core (tests/zmx/zmx3.c) */
+        ZMX(0, 16, a, b), /* the next free funct7 there */
+        ZMX(0, 19, a, b), /* 0010011 */
+#else
         ZMX(0, 12, a, b), /* the next free funct7 */
         ZMX(0, 15, a, b), /* the top of 0001xxx */
+#endif
         ZMX(1, 8, a, b),  /* min8u funct3 1 */
         ZMX(4, 11, a, b), /* perm8 funct3 4 */
         ZMX(0, 24, a, b), /* 0011000: bit 4 set */

@@ -185,6 +185,27 @@ Measured on the loops they were chosen for (`tests/test_zmx2_bench.py`, 320x200)
 KESTREL's images keep calling the ROM. Note: two buffers exactly 1 MiB apart ran key8 at 28 c/px on both D16w2
 and D32w4 (off that stride 5.7): place a sprite sheet off a power-of-two distance from the plane it is keyed over.
 
+### ZM-X v3: four RGB565 ops (R85 improvement 7a, docs/project/DECISIONS.md 2026-11-29)
+
+True colour as a drawing format: a 32-bit word is two RGB565 pixels, and each op works on the six channel lanes
+(R5 G6 B5, twice; no carry crosses a channel). `add565s` (saturating add: glows, light), `sub565s` (saturating
+subtract: shadows), `avg565` (floor average, as avg8: blur and trails decay to black), `scale565` (each channel times
+`(s + 1) / 256`, s = rs2's low byte: 255 keeps the picture, 0 is black: fades, modulate). funct7 12..15, funct3 0, in
+`ZmX3Plugin`, written from MEMORY (`libs/zig/zmx3.zig` is the spec, `cycles/zmx_twin.h` zmx_565 the C twin, rom.wasm
+`zmAdd565s` ... the browser's, system table 1.30). Measured on a Zmx23 core (`tests/test_zmx3_bench.py`, 320x200,
+read wait 32), against the best rv32im SWAR on aligned words:
+
+| loop | plain rv32 | ZM-X v3 | gain |
+|---|---:|---:|---:|
+| radial blur pass (zoomed fetch + average) | 15.80 c/px | 13.75 c/px | x1.15 |
+| additive glow (picture + glow buffer) | 19.36 c/px | 11.70 c/px | x1.66 |
+| fade (scale by 170) | 15.37 c/px | 7.48 c/px | x2.05 |
+
+The blur is bound by its zoomed fetch (two u16 loads and a pack a word); the 565 floor average is only 5 SWAR ops,
+so avg565 saves little there and stays for its LUT price (a trail or cross-fade loop without a zoom gains more).
+The glow and the fade are bound by the line misses of their streams once the op is one instruction. A card image
+uses the ops when its core's name says `Zmx23` (boards.mk BOARD_ZMX3 -> split.mk ZM_ZMX3); bmain prints `ZM ZMX3 0/1`.
+
 ### Out of context (Vivado 2026.1, xc7z020, the core alone, placed and routed at 10 ns)
 
 | core | LUT | FF | RAMB36 | DSP | WNS |

@@ -8,6 +8,7 @@ extern uint32_t zm_zmx_emulated;  /* ZM-X ops run as their twin (a core without 
 
 int zm_zmx_probe(void); /* 1: the core has ZM-X; 0: trap.c emulates it */
 int zm_zmx2_probe(void); /* the same for ZM-X v2 (PEREGRINE) */
+int zm_zmx3_probe(void); /* the same for ZM-X v3 (PEREGRINE's RGB565 ops) */
 
 /* PEREGRINE's images (ZM_FPU=2, -march=rv32imfd): "ZM F64 1", or "ZM F64 0" and a stop when the core
  * has no D (KESTREL), before any D instruction could die in an unnamed trap. Nothing in other images. */

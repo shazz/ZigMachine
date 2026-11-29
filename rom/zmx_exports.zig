@@ -71,3 +71,20 @@ export fn zmKey8(a: u32, b: u32) u32 {
 export fn zmPerm8(a: u32, sel: u32) u32 {
     return zmx.perm8(a, sel);
 }
+
+// ZM-X v3 (PEREGRINE's RGB565 ops; libs/zig/zmx3.zig): the same integers on every host.
+export fn zmAdd565s(a: u32, b: u32) u32 {
+    return zmx.add565s(a, b);
+}
+
+export fn zmSub565s(a: u32, b: u32) u32 {
+    return zmx.sub565s(a, b);
+}
+
+export fn zmAvg565(a: u32, b: u32) u32 {
+    return zmx.avg565(a, b);
+}
+
+export fn zmScale565(a: u32, s: u32) u32 {
+    return zmx.scale565(a, s);
+}

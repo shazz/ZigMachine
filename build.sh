@@ -136,6 +136,7 @@ NATIVE_TESTS="
     libs/zig/disk.zig
     libs/zig/zmx_test.zig
     libs/zig/zmx2_test.zig
+    libs/zig/zmx3_test.zig
     libs/zig/players/sndh.zig
     libs/zig/players/mfp_test.zig
     libs/zig/players/digi_test.zig
