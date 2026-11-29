@@ -9,6 +9,7 @@ import { png } from "./skystrike_zig_frame.mjs";
 const PAGES = 128; // SHARED_PAGES in machine/sdk/memmap.zig
 const OFF_PAL = 0x0100, REG_FB_STRIDE = 0x34, REG_FB_BASE = 0x44; // memmap.zig
 export const W = 320, H = 200;
+const OBJ_PLANE = 1; // the object; plane 0 is the radial blur's glow under it
 // The rows the object can reach (radius 1 at DIST 3.2, FOV 150: |dy| <= 69):
 // the HUD lines sit outside them, so these rows are the object alone.
 export const OBJ_Y0 = 24, OBJ_Y1 = 176;
@@ -39,10 +40,13 @@ export async function bootObj(cartPath = "site/carts/demo-obj.wasm", onLog = () 
     demo.skipBoot();
     const VB = machine.hwVideoBase();
     const regs = () => new DataView(memory.buffer, VB, OFF_PAL);
-    const stride = () => regs().getUint16(REG_FB_STRIDE, true);
-    const indices = () => new Uint8Array(memory.buffer, VB + regs().getUint32(REG_FB_BASE, true), stride() * H);
-    const pal = () => new Uint32Array(memory.buffer, VB + OFF_PAL, 256);
-    const frame = () => { machine.hwClear(); demo.frame(1000 / 60); machine.hwRenderPlane(0); };
+    const strideOf = (id) => regs().getUint16(REG_FB_STRIDE + 2 * id, true);
+    const stride = () => strideOf(OBJ_PLANE);
+    const planeOf = (id) => new Uint8Array(memory.buffer, VB + regs().getUint32(REG_FB_BASE + 4 * id, true), strideOf(id) * H);
+    const indices = () => planeOf(OBJ_PLANE);
+    const palOf = (id) => new Uint32Array(memory.buffer, VB + OFF_PAL + 1024 * id, 256);
+    const pal = () => palOf(OBJ_PLANE);
+    const frame = () => { machine.hwClear(); demo.frame(1000 / 60); machine.hwRenderPlane(0); machine.hwRenderPlane(OBJ_PLANE); };
     const pixel = (x, y) => indices()[y * stride() + x];
     // A copy of rows y0..y1-1, 320 wide (the stride may be wider).
     const rows = (y0 = 0, y1 = H) => {
@@ -50,16 +54,18 @@ export async function bootObj(cartPath = "site/carts/demo-obj.wasm", onLog = () 
         for (let y = y0; y < y1; y++) out.set(idx.subarray(y * s, y * s + W), (y - y0) * W);
         return out;
     };
+    // The blur plane (plane 0), 320 wide: all zero while BLUR is OFF (the plane is disabled then).
+    const glow = () => { const s = strideOf(0), o = new Uint8Array(W * H), idx = planeOf(0); for (let y = 0; y < H; y++) o.set(idx.subarray(y * s, y * s + W), y * W); return o; };
     const hashOf = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
     const hash = (y0 = OBJ_Y0, y1 = OBJ_Y1) => hashOf(rows(y0, y1));
     // Zero rows y0..y1-1 of the plane (what a full clear would leave there).
     const clearRows = (y0 = OBJ_Y0, y1 = OBJ_Y1) => { const s = stride(); indices().fill(0, y0 * s, y1 * s); };
     // The plane as the browser shows it (index 0 = the background colour), 2x, as a PNG.
     const shot = (path) => {
-        const p = pal(), idx = rows(0, H);
-        return png(path, Uint32Array.from(idx, (v) => (v && p[v] >>> 24 ? p[v] : 0xff120806)), W, H);
+        const p = pal(), idx = rows(0, H), g = glow(), gp = palOf(0);
+        return png(path, Uint32Array.from(idx, (v, i) => (v && p[v] >>> 24 ? p[v] : g[i] ? gp[g[i]] : 0xff120806)), W, H);
     };
-    return { memory, machine, demo, frame, pixel, rows, hash, hashOf, clearRows, indices, pal, stride, shot };
+    return { memory, machine, demo, frame, pixel, rows, hash, hashOf, clearRows, indices, pal, stride, shot, glow };
 }
 
 export const key = (S, ch) => S.demo.key(typeof ch === "number" ? ch : ch.charCodeAt(0));
