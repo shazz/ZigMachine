@@ -14,6 +14,10 @@
 # and RV32D (PEREGRINE only: a 64-bit D$ behind a 32-bit Wishbone, vexgen/src/main/scala/zm/ZmDBus64.scala);
 # `fpupipe` registers the CPU -> FPU command (ZmFpuPipe.scala: the D core's timing); `roundpipe` sets
 # FpuParameter.roundPipe (vexgen/patches/fpucore_round_pipe.patch: the f64 rounding's shift count a stage early);
+# `dmux` registers the D$'s way mux in MEMORY (DataCacheConfig.earlyDataMux); `addpipe`, `mulpipe`, `backpipe`,
+# `mergepipe`, `singlefast`, `divdirect` are vexgen/patches/fpucore_timing111.patch's FpuParameter options (the f64
+# core at 111.1 MHz, docs/hardware/boards/PEREGRINE_F64.md "111.1 MHz": zero-latency cuts in FpuCore, and f32
+# fdiv/fsqrt at the f32 core's cycles); `brk=<name>` builds a break-test mutant (tests/test_f64.py), never a release core;
 # `snd` prefixes every module ZmSnd_ (the sound CPU next to the cart CPU in one SoC:
 # docs/hardware/FPGA_SOUND_CPU.md), so the two netlists' VexRiscv/DataCache/InstructionCache never clash;
 # `nodiv` drops the divider (Zmmul: DIV/REM trap, so the firmware is built -march=rv32i_zmmul);

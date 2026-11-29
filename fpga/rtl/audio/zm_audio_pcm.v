@@ -154,7 +154,8 @@ module zm_audio_pcm #(
                     st <= PIPE ? M5 : NEXT;
                     if (PIPE) acc_l <= acc_l + pr[27:0]; else acc_r <= acc_r + pr[27:0];
                 end
-                M5: {acc_r, st} <= {acc_r + pr[27:0], NEXT};     // PIPE only
+                M5: if (PIPE) {acc_r, st} <= {acc_r + pr[27:0], NEXT};
+                    else st <= IDLE;                             // PIPE = 0: state 9 is the default arm's, as before
                 NEXT: {c, st, done} <= (c == 2'd3) ? {2'd0, IDLE, 1'b1} : {c + 2'd1, CHK, 1'b0};
                 default: st <= IDLE;
             endcase
