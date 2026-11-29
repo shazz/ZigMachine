@@ -125,8 +125,9 @@ class ZMAudio(LiteXModule):
         at, en, pcm_bus = base + (1 if break_ == "base" else 0), 1 if enable is None else enable, kw.get("pcm_bus")
         self.mem = mem = AudioHP(hp, at, en) if pcm_bus is None else PcmWB(pcm_bus, at, en)
         rst = ResetSignal("sys") if enable is None else ResetSignal("sys") | ~enable
+        pipe = {"p_PIPE": 1} if kw.get("pipe") else {}  # zm_audio_pcm/mix's stages (111.1 MHz); absent = KESTREL's text
         self.specials += Instance(
-            "zm_audio_soc", **rates(sys_hz), i_clk=ClockSignal("sys"), i_rst=rst,
+            "zm_audio_soc", **rates(sys_hz), **pipe, i_clk=ClockSignal("sys"), i_rst=rst,
             i_bus_wr=wr, i_bus_addr=bus.adr[:3], i_bus_wdata=bus.dat_w, o_bus_rdata=rdata,
             o_mem_req=mem.req, o_mem_addr=mem.addr, i_mem_ack=mem.ack, i_mem_data=mem.data, o_pcm_base=base,
             o_smp_valid=self.smp_valid, o_smp_l=self.smp_l, o_smp_r=self.smp_r,
@@ -162,15 +163,16 @@ _CORE = {"core_wr": 1, "core_addr": 10, "core_wdata": 32, "now": 32}
 
 
 def add_audio(soc: SoC, platform: Platform, hp: axi.AXIInterface, tap: bool = False, break_: str = "",
-              sound: bool = False, sound_core: Path | None = None, sound_tcm: int = 0) -> None:  # fmt: skip
+              sound: bool = False, sound_core: Path | None = None, sound_tcm: int = 0, pipe: bool = False) -> None:  # fmt: skip
     """The audio on `hp` (HP3), its window on the bus; held in reset with the CPU (the glass).
-    `sound`: the players on the sound CPU instead (soc/zm_sound_cpu.py), which then owns the window."""
+    `sound`: the players on the sound CPU instead (soc/zm_sound_cpu.py), which then owns the window.
+    `pipe`: zm_audio_soc PIPE = 1, the PCM product and the mix's sums registered (PEREGRINE at 111.1 MHz)."""
     if sound:
         from soc.zm_sound_cpu import SOUND_CORE, add_sound  # it builds on ZMAudio: imported here, not at the top
 
-        return add_sound(soc, platform, hp, tap, break_, sound_core or SOUND_CORE, sound_tcm)
+        return add_sound(soc, platform, hp, tap, break_, sound_core or SOUND_CORE, sound_tcm, pipe)
     enable = soc.glass.cpu_run if hasattr(soc, "glass") else None
-    soc.zm_audio = ZMAudio(platform, int(soc.sys_clk_freq), hp, enable=enable, tap=tap, break_=break_)
+    soc.zm_audio = ZMAudio(platform, int(soc.sys_clk_freq), hp, enable=enable, tap=tap, break_=break_, pipe=pipe)
     soc.bus.add_slave("zm_audio", soc.zm_audio.bus, SoCRegion(origin=AUDIO_WINDOW, size=AUDIO_WINDOW_BYTES, cached=False))
 
 

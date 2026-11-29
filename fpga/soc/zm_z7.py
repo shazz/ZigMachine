@@ -113,6 +113,7 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
         getattr(args, "ziggy_reads", zm_board_mem.READS),
         getattr(args, "fresco_overlap", 0),
         getattr(args, "chisel_poly", False),
+        getattr(args, "audio_pipe", False),
     )
     if getattr(args, "astro", False):  # ASTROLABE's mailbox (SPIKE, docs/hardware/studies/ARM_FPU_COPROC.md)
         if args.no_glass:
@@ -154,6 +155,7 @@ def _board_soc(
     reads: str = zm_board_mem.READS,
     fresco_overlap: int = 0,
     chisel_poly: bool = False,
+    audio_pipe: bool = False,
 ) -> ZigMachineSoC:
     """With the glass: the cart CPU's RAM and the video DMA in PS DDR over HP0/HP1, the CPU
     reset into it (soc/zm_board_mem.py), with `blit` the blitter on HP2 (soc/zm_blit_soc.py),
@@ -168,7 +170,7 @@ def _board_soc(
     # nothing under ZM_BOARD), and its PHY and FIFOs cost LUTs. Same CSRs, so the same map as the sim.
     soc = ZigMachineSoC(
         platform, sys_hz, "pipe", glass=True, video_hp=hp1, uart_name="stub",
-        rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=None if hp3 is None else {"hp": hp3, "sound": sound, "sound_core": Path(sound_core) if sound_core else None},
+        rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=None if hp3 is None else {"hp": hp3, "sound": sound, "sound_core": Path(sound_core) if sound_core else None, "pipe": audio_pipe},
         hp_probe=hp_probe, fresco_overlap=fresco_overlap,
         # LUT diet A/B (10 Nov): ZM_BUS_TIMEOUT=0 drops LiteX's 20-bit bus timeout (a hung slave then hangs
         # ZIGGY instead of erroring; the seal traps bad addresses first). TIMING_FABLE P1-5.
@@ -225,6 +227,16 @@ DIRECTIVES = {
         "vivado_synth_directive": "AreaOptimized_high",
         "vivado_opt_directive": "ExploreArea",
         "vivado_place_directive": "ExtraNetDelay_high",
+        "vivado_post_place_phys_opt_directive": "AggressiveExplore",
+        "vivado_route_directive": "AggressiveExplore",
+        "vivado_post_route_phys_opt_directive": "AggressiveExplore",
+    },
+    # perf: PEREGRINE's 7020 is ~37 % LUT, so nothing has to be squeezed: timing-driven synthesis and
+    # optimisation in place of fit's area ones, and the explore set's placer and router (R85, f64 at 111.1 MHz).
+    "perf": {
+        "vivado_synth_directive": "PerformanceOptimized",
+        "vivado_opt_directive": "Explore",
+        "vivado_place_directive": "ExtraTimingOpt",
         "vivado_post_place_phys_opt_directive": "AggressiveExplore",
         "vivado_route_directive": "AggressiveExplore",
         "vivado_post_route_phys_opt_directive": "AggressiveExplore",

@@ -19,7 +19,7 @@ from typing import Final
 FPGA: Final = Path(__file__).resolve().parent.parent
 VEXGEN: Final = FPGA / "build/vexgen"
 READS: Final = ("base", "fast", "prefetch")  # soc/zm_board_mem.py READ_MODES
-DIRECTIVES: Final = ("default", "explore", "closure", "fit", "fit_timing", "fit_netdelay")  # soc/zm_z7.py
+DIRECTIVES: Final = ("default", "explore", "closure", "fit", "fit_timing", "fit_netdelay", "perf")  # soc/zm_z7.py
 
 
 class BoardSocError(ValueError):
@@ -55,6 +55,7 @@ class SocParams:
     astro: bool = False  # ASTROLABE's mailbox (soc/zm_astro.py): one RAMB36 + ~164 LUT, glass serves it
     fresco_overlap: int = 0  # FRESCO's overlapped pass (rtl/video/zm_video_comp.v OVERLAP): 0 = KESTREL's
     chisel_poly: bool = False  # CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0, R85 S2): ~+800 LUT, +5 DSP; 0 = KESTREL's
+    audio_pipe: bool = False  # CHORUS's PCM product and mix sums registered (zm_audio_soc PIPE = 1): the same samples
 
     def __post_init__(self) -> None:
         if self.ziggy_reads not in READS:
@@ -90,6 +91,7 @@ class SocParams:
             "astro": self.astro,
             "fresco_overlap": self.fresco_overlap,
             "chisel_poly": self.chisel_poly,
+            "audio_pipe": self.audio_pipe,
         }
 
 
