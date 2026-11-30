@@ -18,6 +18,7 @@ const vujob = @import("vujob.zig");
 const xf = @import("xform.zig");
 const vuremote = @import("vuremote.zig");
 const vufill = @import("vufill.zig");
+const vubuild = @import("vubuild.zig");
 
 comptime {
     if (@sizeOf(vujob.Poly) != @sizeOf(zg.chisel_poly.Poly)) @compileError("vupath: vujob.Poly is not a POLY record");
@@ -41,30 +42,63 @@ const BREAKS = 1024; // shadows + smoke a frame: 8 cars x their shadow faces + 2
 const MARGIN = 16 << 10; // cart RAM left to what the cart may still ask for (polysink's records, a car file's stage)
 
 /// The job, the list and the breaks, checked against the window first (a refused zg.mem.alloc counts as a bug). The list
-/// takes what is left down to MARGIN, up to MAXP records: a frame past it overflows (err 3) and the path turns itself off.
-fn carve() void {
-    const prog = vuremote.need(); // a VU to run our program on (caps vu1, RACERVU.ZVU on the disk), else 0
-    const fixed = @sizeOf(vujob.Job) + BREAKS * 2 + MARGIN + (if (prog != 0) prog + 4096 else 0);
+/// (and the VU's program) take what is left down to MARGIN, up to MAXP records; where that is under MIN_LIST records (the
+/// 32X card: the track library took the window) they live in the tail of the library's stage instead (stage()). A frame
+/// past the list overflows (err 3) and the path turns itself off.
+fn carve(d: anytype) void {
+    const small = @sizeOf(vujob.Job) + BREAKS * 2;
     const free = zg.mem.free();
-    const cap = if (free > fixed) @min(MAXP, (free - fixed) / @sizeOf(vujob.Poly)) else 0;
-    if (cap < 1024) {
-        no_room = true;
-        return zg.Console.log("racer,vu,no_room,{},{}", .{ free, fixed + 1024 * @sizeOf(vujob.Poly) });
-    }
+    if (free < small + MARGIN) return refuse(free, small + MARGIN);
     job = &zg.mem.mustAlloc(vujob.Job, 1)[0];
     breaks = zg.mem.mustAlloc(u16, BREAKS);
-    if (prog != 0) _ = vuremote.open(prog);
-    list = zg.mem.mustAlloc(vujob.Poly, cap);
+    const prog = vuremote.need(); // a VU to run our program on (caps vu1, RACERVU.ZVU on the disk), else 0
+    const left = zg.mem.free() -| (MARGIN + (if (prog != 0) prog + 4096 else 0));
+    const cap = @min(MAXP, left / @sizeOf(vujob.Poly));
+    if (cap >= MIN_LIST) {
+        if (prog != 0) _ = vuremote.open(zg.mem.alloc(u8, prog + 4096) orelse &.{}, prog);
+        list = zg.mem.mustAlloc(vujob.Poly, cap);
+    } else {
+        in_stage = true;
+        if (!stage(d)) return refuse(free, small + MARGIN + MIN_LIST * @sizeOf(vujob.Poly));
+    }
     carved = true;
-    zg.Console.log("racer,vu,list,{}", .{cap});
+    zg.Console.log("racer,vu,list,{},{}", .{ list.len, @intFromBool(in_stage) });
 }
 
+const MIN_LIST = 1024;
+var in_stage: bool = false; // the program and the list are in the library's stage (rewritten by every track or car load)
+var stage_stale: bool = true;
+
+/// The program and the list placed in the stage past the frame scratch (setup.zig scratch): again after every drain,
+/// since a load may have rewritten the stage (the VU is reopened on the program read again).
+fn stage(d: anytype) bool {
+    const st: []u8 = d.lib.stage;
+    const at = std.mem.alignForward(usize, @intFromPtr(st.ptr) + @import("setup.zig").scratchBytes(), 4096) - @intFromPtr(st.ptr);
+    if (at >= st.len) return false;
+    var region = st[at..];
+    const prog = vuremote.need();
+    if (prog != 0 and prog < region.len) {
+        _ = vuremote.open(region[0..prog], prog);
+        region = region[prog..];
+    }
+    const cap = @min(MAXP, region.len / @sizeOf(vujob.Poly));
+    if (cap < MIN_LIST / 2) return false;
+    list = @as([*]vujob.Poly, @ptrCast(@alignCast(region.ptr)))[0..cap];
+    stage_stale = false;
+    return true;
+}
+
+fn refuse(free: usize, need: usize) void {
+    no_room = true;
+    zg.Console.log("racer,vu,no_room,{},{}", .{ free, need });
+}
 /// Wait for the job in flight and forget the last answer: before anything rewrites what a job reads or writes (a menu
 /// frame's own use of the frame, a track or car load, the path turned off). The next VU frame draws the sky only.
 /// Without a VU the job was served in its frame: nothing is in flight (the harness's held job is served here).
 pub fn drain() void {
     if (pending) answer();
     drawn = null;
+    stage_stale = true; // in_stage: a load may rewrite the stage before the next VU frame
 }
 
 /// The job posted last: the VU's answer (waited for), else served here.
@@ -82,31 +116,12 @@ pub fn toggle() void {
 pub fn ready(d: anytype) bool {
     if (!on or @import("fx.zig").use_f32 or @import("oracle.zig").all_tiles) return false;
     if (d.pose == null and d.drive.mode != .off) return false;
-    if (!carved and !no_room) carve();
-    return carved;
-}
-
-fn build(d: anytype, j: *vujob.Job, v: *const cam.View, yaw: u32) void {
-    j.* = .{ .layout = vujob.layoutHash(), .frame = addr(&d.f), .track = addr(d.cur()), .r = d.r, .decals = @intFromBool(d.decals),
-        .ring = @import("frame.zig").ring, .yaw = yaw, .list = addr(list.ptr), .breaks = addr(breaks.ptr), .cap = @intCast(list.len), .bcap = BREAKS, .track_gen = @import("tilecull.zig").generation };
-    @memcpy(j.view[0..@sizeOf(cam.View)], std.mem.asBytes(v));
-    const cars = d.pose == null and d.game.mode != .off and !@import("hide.zig").on(@import("hide.zig").CARS);
-    if (cars) {
-        const n = d.game.s.race.cars.len;
-        j.cars = 1;
-        j.ncars = @intCast(n);
-        j.skip0 = @intFromBool(d.game.pov == .cockpit);
-        j.car_cache = addr(&d.caches[0]);
-        j.smoke_cache = addr(&d.caches[1]);
-        for (0..n) |k| {
-            const s = d.game.shown(k);
-            const u = d.game.s.race.cars[k].old;
-            @memcpy(j.snaps[k][0..@sizeOf(@TypeOf(s))], std.mem.asBytes(&s));
-            @memcpy(j.under[k][0..@sizeOf(@TypeOf(u))], std.mem.asBytes(&u));
-        }
-        @memcpy(j.smoke[0..@sizeOf(@TypeOf(d.game.smoke))], std.mem.asBytes(&d.game.smoke));
+    if (!carved and !no_room) carve(d);
+    if (carved and in_stage and stage_stale and !stage(d)) {
+        refuse(zg.mem.free(), 0);
+        carved = false;
     }
-    vujob.capture(j);
+    return carved;
 }
 
 fn addr(p: anytype) u32 {
@@ -132,7 +147,7 @@ fn adopt(j: *vujob.Job) void {
 pub fn frame(d: anytype, fb: *zg.LogicalFB, v: *const cam.View, yaw: u32) bench.Counts {
     if (pending and vuremote.active) answer(); // one job in flight: the slot is rebuilt only once it was answered
     const last = drawn; // the last job's answer: its list is not touched until this frame's serve / FREE
-    build(d, job, v, yaw);
+    vubuild.build(d, job, v, yaw, list, breaks);
     pending = true;
     const remote = vuremote.active and !hold and vuremote.kick(job);
     var c = bench.Counts{};

@@ -39,6 +39,13 @@ pub fn carCache() xf.Cache {
 /// buffer: used only while a track or a car file is read, between frames), so no cart RAM is taken from the track buffers:
 /// the course model's polygons (coursedraw.zig), the posed wheels' faces and vertices (carview.zig). A frame never needs
 /// both (the course select draws no car); a too-small stage leaves them empty (no model, still wheels: never an overrun).
+/// The bytes scratch() takes at the stage's head (the VU path places its program and list past them: vupath.zig).
+pub fn scratchBytes() usize {
+    const cm = @import("coursemesh.zig");
+    const ws = @import("wheelspin.zig");
+    return cm.MAXP * @sizeOf(cm.Poly) + ws.MAX_FACES * @sizeOf(@import("trk.zig").Face) + ws.MAX_VERTS * @sizeOf(@import("trk.zig").Vert);
+}
+
 pub fn scratch(stage: []u8) void {
     const cm = @import("coursemesh.zig");
     const trk = @import("trk.zig");

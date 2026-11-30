@@ -34,6 +34,7 @@ function fakeVu(holder) {
         if (op === 0) { // OPEN: the ZVU header, its image after it
             if (mem.getUint32(arg, true) !== 0x50565a4d) vu.errors.push(`OPEN at ${arg}: no ZVU header`);
             vu.opened++;
+            vu.kicks = vu.done = vu.freed = 0; // OPEN resets the VU (bvu.c: CTRL 0, then RUN): HEAD, DONE and FREE from 0
             return 1;
         }
         if (op === 1) { // KICK: one job in flight
@@ -132,7 +133,7 @@ const remote = async (fn, ...a) => {
 };
 const caps0 = (await bootObj("site/carts/demo-racer.wasm", () => {}, diskHook())).machine.hwCaps();
 for (const vu of [await remote(poses, "oval", caps0 | VU1), await remote(race, caps0 | VU1)]) {
-    if (vu.opened !== 1) fail(`VU: the cart opened its program ${vu.opened} times`);
+    if (vu.opened < 1) fail(`VU: the cart never opened its program`);
     if (vu.kicks < 8 || vu.done < vu.kicks - 1) fail(`VU: ${vu.kicks} kicks, ${vu.done} answered: the VU path did not run on it`);
     for (const e of vu.errors) fail(`VU: ${e}`);
 }

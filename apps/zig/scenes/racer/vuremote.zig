@@ -13,7 +13,6 @@ const vujob = @import("vujob.zig");
 
 pub var active: bool = false; // a VU runs our program
 var kicked: u32 = 0;
-var prog: []align(4096) u8 = &.{};
 const FILE = "RACERVU.ZVU";
 const POLLS: u32 = 2_000_000; // ~0.5 s of polls on the board before the cart takes the jobs back
 
@@ -28,16 +27,20 @@ pub fn need() usize {
     return std.mem.alignForward(usize, @sizeOf(zg.vu.Header) + h.footprint, 4096);
 }
 
-/// Carve `bytes` (need()), read the program into it and open it on the VU. False: the cart serves its jobs itself.
-pub fn open(bytes: usize) bool {
-    const raw = zg.mem.alloc(u8, bytes + 4096) orelse return false;
-    const at = std.mem.alignForward(usize, @intFromPtr(raw.ptr), 4096) - @intFromPtr(raw.ptr);
-    prog = @alignCast(raw[at..][0..bytes]);
-    @memset(prog, 0);
+/// Read the program into `buf` (4 KiB aligned inside, `bytes` = need()) and open it on the VU (a reopen resets it).
+/// False: the cart serves its jobs itself.
+pub fn open(buf: []u8, bytes: usize) bool {
+    active = false;
+    if (buf.len < bytes) return false;
+    const at = std.mem.alignForward(usize, @intFromPtr(buf.ptr), 4096) - @intFromPtr(buf.ptr);
+    if (at + bytes > buf.len) return false;
+    const room = buf[at..];
+    const n = @min(room.len, bytes);
+    @memset(room[0..n], 0);
     const lay = zg.disk.mount() orelse return false;
     const e = zg.disk.find(lay, FILE) orelse return false;
-    if (zg.disk.read(e, prog[0..e.len]) != e.len) return false;
-    active = zg.vu.open(@ptrCast(prog.ptr));
+    if (e.len > n or zg.disk.read(e, room[0..e.len]) != e.len) return false;
+    active = zg.vu.open(@ptrCast(@alignCast(room.ptr)));
     kicked = 0;
     zg.Console.log("racer,vu,open,{},{}", .{ @intFromBool(active), bytes });
     return active;
