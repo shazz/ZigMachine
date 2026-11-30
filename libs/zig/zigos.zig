@@ -68,6 +68,7 @@ pub const tc = @import("truecolor.zig"); // HW 1.15.0 RGB565 planes: Fb, rgb565 
 pub const astro = @import("astro.zig"); // HW 1.18.0 SPIKE: ASTROLABE, f64 and batches on the ARM (docs/hardware/studies/ARM_FPU_COPROC.md)
 pub const blend = @import("blend.zig"); // HW 1.22.0: blend modes (ADD / SUB / MUL a plane) + the true-colour key (caps fresco_blend)
 pub const caps = @import("caps.zig"); // HW 1.19.0: the capability word, which optional units exist (docs/hardware/ABI_RULES.md)
+pub const vu = @import("vu_job.zig"); // table 1.31: jobs for PEREGRINE's VU1 (caps bit 9), served by the cart where there is none
 /// Up to `n` palette entries per visible line, allocated per pixel colour, replayed by an HBL.
 pub fn LinePalette(comptime n: usize) type {
     return linepal.LinePalette(LogicalFB, ZigOS, .{ .rows = HEIGHT, .visible_top = VERTICAL_BORDERS_HEIGHT }, n);

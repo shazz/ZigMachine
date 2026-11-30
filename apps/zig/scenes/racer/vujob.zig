@@ -26,6 +26,7 @@ const trk = @import("trk.zig");
 const types = @import("types.zig");
 const xf = @import("xform.zig");
 const vubands = @import("vubands.zig");
+const vuglobals = @import("vuglobals.zig");
 
 pub const MAGIC: u32 = 0x4D5A5655; // "UVZM"
 pub const NCARS = 16;
@@ -36,23 +37,7 @@ pub const BREAK: u8 = types.SHADOW | types.LIGHT;
 /// A CHISEL POLY record (HW 1.21.0, machine/blitter_poly.zig: 40 bytes); vupath.zig checks it against zg.chisel_poly.Poly.
 pub const Poly = extern struct { n: u8, colour: u8, pad: u16 = 0, v: [types.MAXV][2]i16 };
 
-/// The module globals the geometry reads, copied from the cart into the Job and from the Job into the VU's own.
-const GLOBALS = .{
-    &clip.near,                        &clip.break_canonical,              &clip.break_drop,
-    &project.shade,                    &project.headroom,                  &@import("pvs.zig").break_thin,
-    &hide.mask,                        &@import("carcull.zig").break_cull, &@import("tilecull.zig").break_cull,
-    &@import("under.zig").break_under, &@import("ground.zig").break_decks, &@import("wheelspin.zig").break_still,
-    &carlod.far_level,                 &carlod.still_far,                  &carlod.no_far_shadow,
-    &haze.active,                      &haze.lut,                          &haze.band_of,
-    &smoke.hidden,                     &carmodel.active,                   &carview.posed_vs,
-    &carview.posed_fs,
-};
-
-pub const KNOB_BYTES: usize = blk: {
-    var n: usize = 0;
-    for (GLOBALS) |g| n += std.mem.alignForward(usize, @sizeOf(@TypeOf(g.*)), 4);
-    break :blk n;
-};
+pub const KNOB_BYTES = vuglobals.BYTES;
 
 fn Bytes(comptime T: type) type {
     return [std.mem.alignForward(usize, @sizeOf(T), 4)]u8;
@@ -95,12 +80,7 @@ pub const layoutHash = @import("vulayout.zig").hash;
 
 /// The globals into the job (the cart, at post time).
 pub fn capture(j: *Job) void {
-    var at: usize = 0;
-    inline for (GLOBALS) |g| {
-        const n = @sizeOf(@TypeOf(g.*));
-        @memcpy(j.knobs[at..][0..n], std.mem.asBytes(g));
-        at += std.mem.alignForward(usize, n, 4);
-    }
+    vuglobals.save(&j.knobs);
 }
 
 /// fpga/tests/test_vu_frame.py's mutant (ZM_RTL_BREAK=1: the VU program's root declares `vu_break_globals`): the job's
@@ -109,12 +89,17 @@ const break_globals = @hasDecl(@import("root"), "vu_break_globals") and @import(
 
 fn apply(j: *const Job) void {
     if (comptime break_globals) return;
-    var at: usize = 0;
-    inline for (GLOBALS) |g| {
-        const n = @sizeOf(@TypeOf(g.*));
-        @memcpy(std.mem.asBytes(g), j.knobs[at..][0..n]);
-        at += std.mem.alignForward(usize, n, 4);
-    }
+    vuglobals.load(&j.knobs);
+}
+
+/// The job served where its globals are the live ones (the cart's own serve, a late one after a lost VU, the harness's
+/// fake VU): the job's snapshot is applied for the job and the live values put back after, so a key pressed since the
+/// post is not undone. On the VU the globals are its own copies and geometry() applies them for good.
+pub fn serveHere(j: *Job) void {
+    var live: [KNOB_BYTES]u8 align(4) = undefined;
+    vuglobals.save(&live);
+    if (geometry(j)) emit(j);
+    vuglobals.load(&live);
 }
 
 var seen_gen: u32 = 0;

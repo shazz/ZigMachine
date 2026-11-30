@@ -14,16 +14,14 @@ const std = @import("std");
 const zg = @import("zigos");
 const bench = @import("bench.zig");
 const cam = @import("cam.zig");
-const poly = @import("poly.zig");
-const sinks = @import("sinks.zig");
-const types = @import("types.zig");
 const vujob = @import("vujob.zig");
 const xf = @import("xform.zig");
+const vuremote = @import("vuremote.zig");
+const vufill = @import("vufill.zig");
 
 comptime {
     if (@sizeOf(vujob.Poly) != @sizeOf(zg.chisel_poly.Poly)) @compileError("vupath: vujob.Poly is not a POLY record");
 }
-const CLIP = zg.chisel_poly.Clip{ .x = 0, .y = xf.Y0, .w = 320, .h = xf.Y1 - xf.Y0 };
 const MAXP = @import("frame.zig").MAXP;
 
 pub var on: bool = false; // key F8
@@ -45,7 +43,8 @@ const MARGIN = 16 << 10; // cart RAM left to what the cart may still ask for (po
 /// The job, the list and the breaks, checked against the window first (a refused zg.mem.alloc counts as a bug). The list
 /// takes what is left down to MARGIN, up to MAXP records: a frame past it overflows (err 3) and the path turns itself off.
 fn carve() void {
-    const fixed = @sizeOf(vujob.Job) + BREAKS * 2 + MARGIN;
+    const prog = vuremote.need(); // a VU to run our program on (caps vu1, RACERVU.ZVU on the disk), else 0
+    const fixed = @sizeOf(vujob.Job) + BREAKS * 2 + MARGIN + (if (prog != 0) prog + 4096 else 0);
     const free = zg.mem.free();
     const cap = if (free > fixed) @min(MAXP, (free - fixed) / @sizeOf(vujob.Poly)) else 0;
     if (cap < 1024) {
@@ -54,6 +53,7 @@ fn carve() void {
     }
     job = &zg.mem.mustAlloc(vujob.Job, 1)[0];
     breaks = zg.mem.mustAlloc(u16, BREAKS);
+    if (prog != 0) _ = vuremote.open(prog);
     list = zg.mem.mustAlloc(vujob.Poly, cap);
     carved = true;
     zg.Console.log("racer,vu,list,{}", .{cap});
@@ -63,8 +63,13 @@ fn carve() void {
 /// frame's own use of the frame, a track or car load, the path turned off). The next VU frame draws the sky only.
 /// Without a VU the job was served in its frame: nothing is in flight (the harness's held job is served here).
 pub fn drain() void {
-    if (pending) serve(job);
+    if (pending) answer();
     drawn = null;
+}
+
+/// The job posted last: the VU's answer (waited for), else served here.
+fn answer() void {
+    if (vuremote.active and vuremote.wait()) adopt(job) else serve(job);
 }
 
 /// Key F8: the path on or off, drained either way.
@@ -109,7 +114,12 @@ fn addr(p: anytype) u32 {
 }
 
 fn serve(j: *vujob.Job) void {
-    if (vujob.geometry(j)) vujob.emit(j);
+    vujob.serveHere(j);
+    adopt(j);
+}
+
+/// Job `j` answered (by the cart or the VU): what the next frame draws.
+fn adopt(j: *vujob.Job) void {
     pending = false;
     if (j.err != 0) { // a refused layout or an overflowed list: this frame draws what came back, then the CPU path
         zg.Console.log("racer,vu,err,{},{}", .{ j.err, j.stats[6] });
@@ -120,62 +130,20 @@ fn serve(j: *vujob.Job) void {
 
 /// The frame's 3D view through the VU path: its counts for the HUD and the report (the drawn job's).
 pub fn frame(d: anytype, fb: *zg.LogicalFB, v: *const cam.View, yaw: u32) bench.Counts {
-    const last = drawn; // the last job's answer: its list is not touched until this frame's serve
+    if (pending and vuremote.active) answer(); // one job in flight: the slot is rebuilt only once it was answered
+    const last = drawn; // the last job's answer: its list is not touched until this frame's serve / FREE
     build(d, job, v, yaw);
     pending = true;
+    const remote = vuremote.active and !hold and vuremote.kick(job);
     var c = bench.Counts{};
     if (last) |*p| {
         d.p.sky(fb, &p.view, p.yaw);
-        fill(d, fb, p);
+        vufill.fill(d, fb, list, breaks[0..p.nbreaks], p.n, break_breaks);
         c = .{ .tiles = p.stats[0], .faces = p.stats[1], .verts = p.stats[5], .polys = p.n };
     } else d.p.sky(fb, v, yaw);
-    if (!hold) serve(job); // the list is free: CHISEL drew the last one (fill ends with a sync)
+    if (remote) vuremote.freeDrawn() // the VU's list phase may overwrite the list now
+    else if (!hold) serve(job); // the list is free: CHISEL drew the last one (fill ends with a sync)
     return c;
-}
-
-/// Job `p`'s list: POLY over each range between breaks, a break record on the CPU (it reads the plane).
-fn fill(d: anytype, fb: *zg.LogicalFB, p: *const Drawn) void {
-    const aff = &d.p.aff;
-    aff.begin(fb);
-    var e = poly.Emitter(sinks.AffineSink){ .sink = aff, .y_min = xf.Y0, .y_max = xf.Y1, .w = 320 };
-    const has_poly = zg.caps.has(.chisel_poly);
-    var s: usize = 0;
-    for (breaks[0..p.nbreaks]) |b| {
-        fire(aff, &e, list[s..b], has_poly);
-        const r = &list[b];
-        var xs: [types.MAXV]i16 = undefined;
-        var ys: [types.MAXV]i16 = undefined;
-        const n = r.n & types.COUNT;
-        for (0..n) |k| {
-            xs[k] = r.v[k][0];
-            ys[k] = r.v[k][1];
-        }
-        if (break_breaks) {} else if (r.n & types.SHADOW != 0) e.shadow(xs[0..n], ys[0..n]) else e.light(xs[0..n], ys[0..n]);
-        s = b + 1;
-    }
-    fire(aff, &e, list[s..p.n], has_poly);
-    aff.flush();
-    d.p.os.blitSync();
-}
-
-fn fire(aff: *sinks.AffineSink, e: anytype, recs: []const vujob.Poly, has_poly: bool) void {
-    if (recs.len == 0) return;
-    if (!has_poly) { // no POLY op (KESTREL): the CPU's emitter into AFFINE spans, as the default path draws
-        for (recs) |*r| {
-            var xs: [types.MAXV]i16 = undefined;
-            var ys: [types.MAXV]i16 = undefined;
-            for (0..r.n) |k| {
-                xs[k] = r.v[k][0];
-                ys[k] = r.v[k][1];
-            }
-            e.poly(xs[0..r.n], ys[0..r.n], r.colour);
-        }
-        return;
-    }
-    aff.flush(); // the AFFINE spans before these records
-    const hw: [*]const zg.chisel_poly.Poly = @ptrCast(recs.ptr);
-    zg.chisel_poly.fill(aff.fb, sinks.TEX, hw[0..recs.len], CLIP, .{});
-    aff.fired = true; // WHY: the next shadow's sync must wait for this op
 }
 
 fn holdExport(x: u32) callconv(.c) void {

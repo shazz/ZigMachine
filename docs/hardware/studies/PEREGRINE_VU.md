@@ -268,6 +268,29 @@ through one (the band cores' binning, Aura's VU parts).
   ns, and inside the full SoC (~90 % LUT with every improvement) it can close lower: the static predictor is the
   fallback (+6.5 % cycles).
 
+### The cart and firmware side (system table 1.31, capability bit 9 `vu1`)
+
+- **ABI**: `env.hostVuJob(op, arg)` (tools/host_bridges.py VU; `zg.vu`, libs/zig/vu_job.zig): OPEN the program (a ZVU
+  header in the cart's memory, its image after it), KICK a job, DONE(k) (1: answered, ZIGGY's D$ dropped; 0: not yet;
+  2: a fault), FREE(k) the k-th list drawn, CLOSE. Every software host answers 0 (the loader, the native host, the
+  harnesses' stubs); `caps.EMULATED` leaves vu1 out of the machine's default word, so no software host claims a VU.
+- **Firmware** (fpga/cycles/bvu.c, bvu.h; `ZM_VU=1` images only, cycles/board.mk): OPEN checks the header and that the
+  window [PROG, PROG + footprint) lies inside the cart's memory (bvu_window_ok, tests/test_bvu.py with a mutant) and
+  that the VU answers its ID, then PROG / PSIZE / LIN / RUN; KICK refuses a job outside the memory and a kick while a
+  job is unanswered (the single-slot rule); DONE checks FAULT, then DONE >= k and flushes ZIGGY's D$. bcaps_word.h
+  declares vu1 only in a ZM_VU image (tests/test_bcaps.py: a peregrine_vu flavour and a mutant claiming it everywhere).
+- **The program on the disk**: `tools/racer/vu_program.sh` builds apps/zig/racer_vu_serve.zig with Zig alone (its
+  compiler_rt, start.S, link.ld) into `apps/zig/assets/screens/racer/racervu.zvu` (59 KB; footprint 92 KB), committed
+  and checked in the racer gate (`--check`); tools/mkdisks.sh puts it on the racer disk as RACERVU.ZVU.
+  tests/test_vu_block.py runs that very file on the whole block: the race frame answered as the cart did.
+- **The cart** (vuremote.zig): with vu1 and the file on its disk, carve() also reads the program into a 4 KiB aligned
+  buffer and opens it; each frame waits for the last job (one in flight), rebuilds and kicks it, draws the last answer and
+  FREEs its list; a fault or ~2 M polls without an answer close the VU and the cart serves from then on. A job served on
+  the cart (vujob.serveHere) puts the live globals back after it, so a key pressed since the post is never undone.
+  racer_vu.mjs plays the VU with the cart's own server (racerVuServeAt): the program opened once, one job in flight,
+  every list freed, the same pixels at the poses and in the paused race. Public cart: the list drops to 3,243 records
+  with the program's 92 KB carved.
+
 ## 8. Next stage: R103's band cores (Matt 29 Nov)
 
 The pipeline after the VU is an army of 8-12 BARD-class band cores, each owning a 320 x 25 band (colour + z, 16 + 16 KB
@@ -341,8 +364,9 @@ feeds them: transform / clip / sort, then bin per band.
 
 ## 12. Next
 
-1. The SoC block: core + 8 KB scratchpad + registers + posted bridge onto HP2 beside CHISEL, behind `SocParams.vu1`,
-   KESTREL byte-identical; capability bit 9; its OOC timing at 9 ns.
-2. The machine model: today the cart's own serve is the model (every host); the board's glass maps the VU window.
-3. One PEREGRINE bitstream when the lead frees Vivado; the board: F8 on DXBAY, the OSD's fps.
+1. (done) The SoC block, its OOC timing, the ABI and firmware (sections 7 and above).
+2. A PEREGRINE `--vu1` bitstream on the combined set (the lead: Vivado is queued behind it), a card with a ZM_VU=1
+   system image, then the board: F8 on DXBAY, the OSD's fps.
+3. The list's RAM on the 32X card (3,030 records before the program's 92 KB): share the library's stage or shrink the
+   records.
 4. The band mask on by default once the band cores exist; the per-band index list measured against it.

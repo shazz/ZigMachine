@@ -5,7 +5,8 @@ the RV32D core; KESTREL's images (soft-float and ZM_FPU=1) clear it. fresco_blen
 the compositor answered the boot probe (cycles/bcaps.c), whatever the image: each flavour REPORTs the word
 for a compositor without, then with, the blend modes. Each flavour is compiled with its
 image's flags and run on the cart core (tests/tb/dcache_tb.cpp), the word REPORTed from a machine that says
-every unit. ZM_RTL_BREAK=1: a declaration that keeps every bit must fail the KESTREL check.
+every unit. vu1 (bit 9) reads 1 only from an image built ZM_VU=1. ZM_RTL_BREAK=1: a declaration that keeps every
+bit must fail the KESTREL check, and so must one that declares vu1 in every image.
 """
 
 import os
@@ -21,6 +22,8 @@ FLAVOURS = {  # image -> (its -march/-mabi, the core it runs on, the word it mus
     "kestrel_soft": (["-march=rv32im_zicsr", "-mabi=ilp32"], PLAIN, [0x17F, 0x57F]),
     "kestrel_fpu": (["-march=rv32imf_zicsr", "-mabi=ilp32f"], PLAIN, [0x17F, 0x57F]),
     "peregrine_f64": (["-march=rv32imfd_zicsr", "-mabi=ilp32f"], None, [0x1FF, 0x5FF]),
+    # an image for a bitstream with VU1 (ZM_VU=1, cycles/bvu.c): vu1 (bit 9) declared, which no machine's default has
+    "peregrine_vu": (["-march=rv32imf_zicsr", "-mabi=ilp32f", "-DZM_VU"], PLAIN, [0x37F, 0x77F]),
 }
 
 
@@ -34,7 +37,7 @@ def _caps_elf(name: str, arch: list[str], inc: Path) -> Path:
 
 
 def test_the_firmware_bits_are_caps_zig_s() -> None:
-    for name, bit in (("ziggy_f64", "7"), ("fresco_blend", "10")):
+    for name, bit in (("ziggy_f64", "7"), ("fresco_blend", "10"), ("vu1", "9")):
         zig = re.search(rf"^\s*{name} = (\d+),$", CAPS_ZIG.read_text(), re.MULTILINE)
         c = re.search(rf"#define BCAPS_{name.upper()} (\d+)u", (FPGA / "cycles/bcaps_word.h").read_text())
         assert zig and c and zig.group(1) == c.group(1) == bit
@@ -72,3 +75,16 @@ def test_a_declaration_ignoring_the_blend_probe_is_caught() -> None:
     arch, core, want = FLAVOURS["kestrel_fpu"]
     _, rep, _ = _run(_tb(core), _caps_elf("blend_mutant", arch, work))
     assert rep != want, "a firmware claiming fresco_blend on a compositor without it went unnoticed"
+
+
+@pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")
+def test_a_declaration_claiming_vu1_everywhere_is_caught() -> None:
+    work = BUILD / "caps_vu_mutant"
+    work.mkdir(parents=True, exist_ok=True)
+    text = (FPGA / "cycles/bcaps_word.h").read_text()
+    old = "return word & ~(1u << BCAPS_VU1);"
+    assert text.count(old) == 1
+    (work / "bcaps_word.h").write_text(text.replace(old, "return word | (1u << BCAPS_VU1);"))
+    arch, core, want = FLAVOURS["kestrel_fpu"]
+    _, rep, _ = _run(_tb(core), _caps_elf("vu_mutant", arch, work))
+    assert rep != want, "a firmware claiming vu1 on a bitstream without it went unnoticed"

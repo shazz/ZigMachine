@@ -183,6 +183,8 @@ for w in "$OUT"/demo-*.wasm; do
                        set -- "$@" --file "${t%%=*}.KTR=$(packcart "apps/zig/assets/screens/racer/${t#*=}.ktrk")"
                    done
                    for t in ${RACER_EXTRA:-}; do set -- "$@" --file "${t%%=*}=$(packcart "${t#*=}")"; done
+                   # ...and its VU1 program (R85 phase C, tools/racer/vu_program.sh): the cart opens it where a VU is (caps vu1)
+                   set -- "$@" --file "RACERVU.ZVU=apps/zig/assets/screens/racer/racervu.zvu"
                    pack "$OUT/demo-$tag.zmd" "$tag" "$w" "$@" ;;
         # The streaming demo carries the track it block-streams.
         stream)    pack "$OUT/demo-$tag.zmd" "$tag" "$w" \

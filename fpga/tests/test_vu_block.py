@@ -109,6 +109,20 @@ def test_the_vu_block_answers_a_frame_as_the_cart_did(scenario: str) -> None:
     assert len(cycles) == 2 and cycles[1] < cycles[0], f"the warm job is the faster: {cycles}"
 
 
+def test_the_shipped_program_answers_on_the_block() -> None:
+    """apps/zig/assets/screens/racer/racervu.zvu, the file the cart's disk carries (tools/racer/vu_program.sh: Zig's
+    own link): its header's footprint as PSIZE, its image at PROG, the race frame answered as the cart did."""
+    _need()
+    zvu = (ROOT / "apps/zig/assets/screens/racer/racervu.zvu").read_bytes()
+    magic, image, footprint, _ = struct.unpack_from("<IIII", zvu, 0)
+    assert magic == 0x50565A4D and image == len(zvu) - 16
+    snap, job = _snap("race")
+    got, _ = _block(snap, job, zvu[16:], footprint)
+    if got[0] == 2:
+        pytest.skip("racervu.zvu or the cart predates vujob.zig's layout: tools/racer/vu_program.sh, ./build.sh --fast")
+    assert got == _answer((snap / "post.bin").read_bytes(), job)
+
+
 @pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="the break tests run with ZM_RTL_BREAK=1")
 def test_break_mulsh_q15_on_the_block_is_caught() -> None:
     _need()

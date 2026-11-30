@@ -172,6 +172,16 @@ BARD_DEFAULTS = """/* The BARD queue's and BARD jobs' hooks: none here (0). host
 #endif
 """
 
+# VU1 jobs (libs/zig/vu_job.zig, table 1.31, R85 phase C): open the cart's VU program, kick a job, poll its answer,
+# free the list it drew, close; 0 ("no VU here": the cart serves its jobs itself) unless cycles/bvu.h (-include, the
+# board) defines it.
+VU = {"hostVuJob": ("u32", ["u32", "u32"], "HOST_VU_JOB")}
+VU_DEFAULTS = """/* VU1 jobs: none here (0), the cart serves them itself. cycles/bvu.h (-include, the board firmware) defines the hook. */
+#ifndef HOST_VU_JOB
+#define HOST_VU_JOB(e, op, arg) ((void)(e), (void)(op), (void)(arg), 0u)
+#endif
+"""
+
 # The pointer's box (Matt, 9 Nov; glass/src/map_cart.zig VBOX_*, table 1.21): the cart says where its
 # picture is, in pointer() coordinates (the SDL layer: kestrel_sdl2/src/kestrel_ptrbox.c), so the board's
 # pointer stops there. A no-op unless cycles/bptrhost.h (-include, the board) defines it.
@@ -192,9 +202,9 @@ NET_DEFAULTS = """/* ZIGNIC: no network card (Err.no_card) unless cycles/bnet.h 
 #endif
 """
 
-HOST_ENTRIES = {**STREAM, **MIRROR, **PAULA, **KOS_DRIVE, **KOS_FILE, **MP3, **BARD, **POINTER_BOX, **NET, **SCOPES, **STEREO}
+HOST_ENTRIES = {**STREAM, **MIRROR, **PAULA, **KOS_DRIVE, **KOS_FILE, **MP3, **BARD, **VU, **POINTER_BOX, **NET, **SCOPES, **STEREO}
 HOST_DEFAULTS = (STREAM_DEFAULTS + MIRROR_DEFAULTS + PAULA_DEFAULTS + KOS_DRIVE_DEFAULTS + KOS_FILE_DEFAULTS + MP3_DEFAULTS
-                 + BARD_DEFAULTS + POINTER_BOX_DEFAULTS + NET_DEFAULTS + SCOPES_DEFAULTS
+                 + BARD_DEFAULTS + VU_DEFAULTS + POINTER_BOX_DEFAULTS + NET_DEFAULTS + SCOPES_DEFAULTS
                  + STEREO_DEFAULTS)
 
 

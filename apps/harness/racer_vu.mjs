@@ -6,7 +6,11 @@
 //   2. a paused race frame with the 8 cars, their shadows and smoke (the job's breaks): VU path = CPU path, its records
 //      through POLY (the capability word says so) and, capabilities off (KESTREL's path), through the CPU emitter's
 //      AFFINE spans with the breaks in between; the cars hidden changes the frame (they are in view);
-//   3. capabilities off at the oval's poses: the same picture.
+//   3. capabilities off at the oval's poses: the same picture;
+//   4. a VU (capability vu1, table 1.31): hostVuJob played here by a fake VU that runs each kicked job through the
+//      cart's own server (racerVuServeAt) once the cart has freed the last list, as racer_vu_serve.zig does: the cart
+//      opens RACERVU.ZVU off its disk, keeps one job in flight, frees every list it drew, and draws what the "VU"
+//      answered: the same pixels as the CPU path, at the poses and in the paused race.
 //   node apps/harness/racer_vu.mjs [--break breaks]
 // --break: the break records (shadows, smoke) are skipped (racerVuBreak): the race frame must differ, and be caught.
 import { createHash } from "node:crypto";
@@ -22,9 +26,38 @@ const PINS = {
 const errors = [];
 const fail = (m) => errors.push(m);
 
-async function boot(caps) {
+/** hostVuJob as zg.vu's ops on a board, with the VU played by the cart's own server; `vu.errors` collects broken rules. */
+function fakeVu(holder) {
+    const vu = { opened: 0, kicks: 0, done: 0, freed: 0, job: 0, errors: [] };
+    vu.host = (op, arg) => {
+        const ex = holder.S.demo, mem = new DataView(holder.S.memory.buffer);
+        if (op === 0) { // OPEN: the ZVU header, its image after it
+            if (mem.getUint32(arg, true) !== 0x50565a4d) vu.errors.push(`OPEN at ${arg}: no ZVU header`);
+            vu.opened++;
+            return 1;
+        }
+        if (op === 1) { // KICK: one job in flight
+            if (vu.kicks !== vu.done) vu.errors.push(`KICK ${vu.kicks + 1} while job ${vu.kicks} is unanswered`);
+            vu.job = arg, vu.kicks++;
+            return 1;
+        }
+        if (op === 2) { // DONE(k): the "VU" answers job k once list k - 1 is free (racer_vu_serve.zig's wait)
+            if (vu.done < vu.kicks && vu.freed >= vu.kicks - 1) { ex.racerVuServeAt(vu.job); vu.done++; }
+            return vu.done >= arg ? 1 : 0;
+        }
+        if (op === 3) { if (arg < vu.freed) vu.errors.push(`FREE went back ${vu.freed} -> ${arg}`); vu.freed = arg; return 1; }
+        return 1; // CLOSE
+    };
+    return vu;
+}
+
+async function boot(caps, vuHost = null) {
     const log = [];
-    const S = await bootObj("site/carts/demo-racer.wasm", (l) => log.push(l), diskHook());
+    const holder = {};
+    const disk = diskHook();
+    const S = await bootObj("site/carts/demo-racer.wasm", (l) => log.push(l), (env, m) => { disk(env, m); if (vuHost) env.hostVuJob = vuHost; });
+    holder.S = S;
+    if (vuHost) vuHost.holder = holder;
     if (caps !== undefined) S.machine.hwSetCaps(caps);
     key(S, "5");
     const view = () => {
@@ -42,8 +75,8 @@ const diff = (a, b) => rows(a).reduce((n, v, i) => n + (v !== b[Y0 * W + i] ? 1 
 const vuOn = (B) => B.log.some((l) => l.startsWith("racer,vu,list,"));
 
 /** Both paths at each pose: four frames on each (the VU path draws the job posted a frame before). */
-async function poses(track, caps) {
-    const B = await boot(caps);
+async function poses(track, caps, vuHost = null) {
+    const B = await boot(caps, vuHost);
     if (track === "city") key(B.S, "t");
     for (let k = 0; k < 8; k++) {
         key(B.S, "ABCDEFGH"[k]);
@@ -61,8 +94,8 @@ async function poses(track, caps) {
 }
 
 /** A paused race frame on the oval: the grid, 6 s of the race on the AI pilot. caps 0: no POLY, the CPU emitter. */
-async function race(caps) {
-    const B = await boot(caps);
+async function race(caps, vuHost = null) {
+    const B = await boot(caps, vuHost);
     for (const k of "leLs") key(B.S, k);
     B.run(400);
     key(B.S, "p");
@@ -89,5 +122,19 @@ await poses("city");
 const cars = await race();
 await race(0);
 await poses("oval", 0);
+const VU1 = 1 << 9;
+const remote = async (fn, ...a) => {
+    const holder = {}, vu = fakeVu(holder);
+    const host = (op, arg) => vu.host(op, arg);
+    Object.defineProperty(host, "holder", { set: (h) => { holder.S = h.S ?? holder.S; Object.assign(holder, h); } });
+    await fn(...a, host);
+    return vu;
+};
+const caps0 = (await bootObj("site/carts/demo-racer.wasm", () => {}, diskHook())).machine.hwCaps();
+for (const vu of [await remote(poses, "oval", caps0 | VU1), await remote(race, caps0 | VU1)]) {
+    if (vu.opened !== 1) fail(`VU: the cart opened its program ${vu.opened} times`);
+    if (vu.kicks < 8 || vu.done < vu.kicks - 1) fail(`VU: ${vu.kicks} kicks, ${vu.done} answered: the VU path did not run on it`);
+    for (const e of vu.errors) fail(`VU: ${e}`);
+}
 if (errors.length) { for (const e of errors) console.log("FAIL", e); process.exit(1); }
-console.log(`racer_vu: PASS (16 poses = the CPU path and the pins, a paused race frame with ${cars} pixels of cars through POLY and, capabilities off, the CPU emitter)`);
+console.log(`racer_vu: PASS (16 poses = the CPU path and the pins, a paused race frame with ${cars} pixels of cars through POLY and, capabilities off, the CPU emitter; a fake VU served the same pixels)`);

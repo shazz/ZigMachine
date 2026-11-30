@@ -1,6 +1,6 @@
 // The capability word (HW 1.19.0, docs/hardware/ABI_RULES.md): machine/sdk/caps.zig's bits, the machine's
 // hwCaps/hwSetCaps, the ABI doc's bit table, and a cart that asks before it uses an optional unit.
-//   word     a fresh machine says every unit it emulates (ALL); hwSetCaps(0) says none; a bit nobody defined
+//   word     a fresh machine says every unit it emulates (caps.zig EMULATED: all but vu1); hwSetCaps(0) says none; a bit nobody defined
 //            is dropped (an old cart never sees a bit it cannot name); the desk bit is hwDeskAvailable's
 //   table    docs/hardware/ABI_RULES.md lists every bit of caps.zig, same name, same number
 //   fallback COPRO's ASTROLABE pages with every capability off: no hwAstro call at all, the same pictures as
@@ -19,13 +19,15 @@ const ok = (c, m) => { console.log(`  ${c ? "ok  " : "FAIL"} ${m}`); if (!c) fai
 const src = await readFile("machine/sdk/caps.zig", "utf8");
 const bits = [...src.matchAll(/^\s*(\w+) = (\d+),$/gm)].map((m) => [m[1], Number(m[2])]);
 const ALL = bits.reduce((a, [, n]) => a | (1 << n), 0);
+const NOT_EMULATED = ["vu1"]; // caps.zig EMULATED: no software host has a VU (the cart serves its jobs itself)
+const EMULATED = bits.reduce((a, [name, n]) => (NOT_EMULATED.includes(name) ? a : a | (1 << n)), 0);
 const machine = (await WebAssembly.instantiate(await readFile("site/machine-video.wasm"), {
     env: { memory: new WebAssembly.Memory({ initial: 128, maximum: 128 }), hblDispatch: () => 0 },
 })).instance.exports;
 
 console.log("caps word");
 ok(bits.length >= 6 && new Set(bits.map((b) => b[1])).size === bits.length, `${bits.length} bits, each number once`);
-ok(machine.hwCaps() === ALL, `a fresh machine says every unit it emulates (0x${ALL.toString(16)})`);
+ok(machine.hwCaps() === EMULATED, `a fresh machine says every unit it emulates, not vu1 (0x${EMULATED.toString(16)})`);
 machine.hwSetCaps(0);
 ok(machine.hwCaps() === 0, "hwSetCaps(0): no optional unit");
 machine.hwSetCaps(0xffffffff);

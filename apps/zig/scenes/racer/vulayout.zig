@@ -19,7 +19,7 @@ const xform = @import("xform.zig");
 const SOURCE: u32 = blk: {
     @setEvalBranchQuota(20_000_000);
     var h = std.hash.Fnv1a_32.init();
-    for ([_][]const u8{ "vujob.zig", "vubands.zig", "frame.zig", "project.zig", "xform.zig", "clip.zig", "fx.zig", "cam.zig", "carview.zig", "carmodel.zig", "carfloor.zig", "carcull.zig", "carlod.zig", "under.zig", "ground.zig", "wheelspin.zig", "smoke.zig", "haze.zig", "hide.zig", "pvs.zig", "tilecull.zig", "types.zig", "trk.zig", "fix.zig", "zone.zig" }) |f| h.update(@embedFile(f));
+    for ([_][]const u8{ "vujob.zig", "vuglobals.zig", "vubands.zig", "frame.zig", "project.zig", "xform.zig", "clip.zig", "fx.zig", "cam.zig", "carview.zig", "carmodel.zig", "carfloor.zig", "carcull.zig", "carlod.zig", "under.zig", "ground.zig", "wheelspin.zig", "smoke.zig", "haze.zig", "hide.zig", "pvs.zig", "tilecull.zig", "types.zig", "trk.zig", "fix.zig", "zone.zig" }) |f| h.update(@embedFile(f));
     break :blk h.final();
 };
 

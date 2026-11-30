@@ -32,9 +32,9 @@ HFW_FILES := $(filter-out cycles/board.c,$(FW_FILES)) cycles/bboard.c cycles/bma
 	cycles/bastro.c host/glass_router.c
 # The glass's input into the cart, and GEM's data disk (bdiskapp.c): per cart, as env.c (they see
 # the cart's w2c_env through host.h).
-HIN_SRC := cycles/binput.c cycles/bcursor.c cycles/bdesk.c cycles/bcaps.c host/input_bridge.c cycles/bdiskapp.c
+HIN_SRC := cycles/binput.c cycles/bcursor.c cycles/bdesk.c cycles/bcaps.c host/input_bridge.c cycles/bdiskapp.c cycles/bvu.c
 HFW_DEPS  := $(FW_DEPS) cycles/bmicros.h cycles/bastro.c cycles/bastro.h cycles/bastro_box.h cycles/bastro_post.h cycles/bkosdrive.c cycles/bkosdrive.h cycles/bkosreq.h cycles/bkosfile.c cycles/bkosfile.h cycles/bnet.c cycles/bnet.h cycles/bnetreq.h cycles/bkosfreq.h cycles/bdisk.c cycles/bblit.c cycles/bblit.h cycles/bchisel.c cycles/bchisel.h cycles/bdinval.h cycles/bboard.c cycles/bboard.h cycles/bclock.h cycles/bmailbox.c cycles/bmailbox.h cycles/bdiag.c cycles/bdiag.h cycles/vboard.h cycles/vstat.c cycles/vstat.h cycles/bvstat.h cycles/vseq_wait.h $(HCYC)/gen/csr_addr.h build/vdump/zm_memmap.h \
-	cycles/binput.c cycles/binput.h cycles/bcursor.c cycles/bcursor.h cycles/bdesk.c cycles/bdesk.h cycles/bcaps.c cycles/bcaps.h cycles/bcaps_word.h host/host_desk.h host/input_bridge.c host/input_bridge.h host/glass_router.c \
+	cycles/binput.c cycles/binput.h cycles/bcursor.c cycles/bcursor.h cycles/bdesk.c cycles/bdesk.h cycles/bcaps.c cycles/bcaps.h cycles/bcaps_word.h cycles/bvu.c cycles/bvu.h host/host_desk.h host/input_bridge.c host/input_bridge.h host/glass_router.c \
 	cycles/bdiskapp.c cycles/bdiskapp.h cycles/bcartreq.h cycles/bdeskrez.h host/disk_app.h host/zmd_dir.h host/zmd_dir_fat.h gen/glass_cart.h \
 	glass/firmware/glass_input.c glass/firmware/glass_input.h gen/glass_map.h
 # A disk's boot sector before its cart (cycles/bbootsec.h): the interpreter in its own archive and
@@ -104,7 +104,10 @@ H_sim    = $(if $(ZM_VSEQ_CHECK),-DZM_VSEQ_CHECK) $(if $(ZM_NO_VPLAN),-DZM_NO_VP
 # board's images MEASURE it at boot against the VBL (cycles/bclock.h, R85: sys = 1000/N MHz, any bitstream);
 # ZM_SYS_MHZ=<n> fixes it instead, for a bitstream off that grid (the FPU test bitstream runs 80).
 ZM_SYS_MHZ ?=
-H_board  = -DZM_BOARD -DZM_BOOTSEC -DZM_FRAMES=0 -DZM_EVERY=1 $(B_$(ZM_BLIT)) $(A_$(ZM_AUDIO)) $(if $(ZM_SYS_MHZ),-DZM_SYS_MHZ=$(ZM_SYS_MHZ)u)
+# ZM_VU=1: an image for a bitstream with VU1 (SocParams vu1): env.hostVuJob drives it (cycles/bvu.c) and the capability
+# word says vu1 (cycles/bcaps_word.h); without it the image answers 0 and every cart serves its VU jobs itself.
+ZM_VU ?=
+H_board  = -DZM_BOARD -DZM_BOOTSEC -DZM_FRAMES=0 -DZM_EVERY=1 $(B_$(ZM_BLIT)) $(A_$(ZM_AUDIO)) $(if $(ZM_SYS_MHZ),-DZM_SYS_MHZ=$(ZM_SYS_MHZ)u) $(if $(filter 1,$(ZM_VU)),-DZM_VU)
 
 $(SOC_HP)/hp_sim.json: $(HP_DEPS)
 	systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 \
@@ -136,7 +139,7 @@ $(HCYC)/gen/csr_addr.h: $(SOC_HP)/hp_sim.json $(SOC_OUT)/csr.json tools/cycles_c
 # env.hostMicros (cycles/bmicros.h): the board's images have the clock; the sim's answer 0, as the
 # native host and scene_hash.mjs do, so a benchmark cart does its FIXED work a frame and its
 # hashes compare (apps/zig/scenes/raytrace/bench.zig). Its rate in the sim is cycles/frame.
-MICROS_board := -include bmicros.h -include bkosdrive.h -include bkosfile.h -include bptrhost.h -include bnet.h  # ...and env.kosDriveRead / kosFileOp: KOS's C: asked of glass (cycles/bkosdrive.c, bkosfile.c); env.hostPointerBox: the pointer's box (cycles/bdesk.c)
+MICROS_board := -include bmicros.h -include bkosdrive.h -include bkosfile.h -include bptrhost.h -include bnet.h -include bvu.h  # env.hostVuJob: VU1 (cycles/bvu.c); ...and env.kosDriveRead / kosFileOp: KOS's C: asked of glass (cycles/bkosdrive.c, bkosfile.c); env.hostPointerBox: the pointer's box (cycles/bdesk.c)
 MICROS_sim   :=
 # CHISEL's lazy wait (cycles/bchisel.h): every machine and ROM entry of the generated env waits
 # for a lazy op first (tools/host_gen.py HOST_CHISEL_SYNC), in the sim's images as the board's.

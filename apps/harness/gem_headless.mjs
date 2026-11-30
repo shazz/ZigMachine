@@ -78,7 +78,7 @@ export async function bootGem(opts = {}) {
             hostMicros: () => 0, // ST Replay's BOOT.WSM imports it (docs/project/DECISIONS.md 2026-10-17); 0 = frame time
             // SYSINFO's BOOT.WSM asks what the machine is (sysinfo/ident.zig): ASTROLABE computed by the
             // machine, no job coprocessor (the cart serves its own), no network card
-            hwAstro: machine.hwAstro, hostBardJob: () => 0, netOp: () => -1,
+            hwAstro: machine.hwAstro, hostBardJob: () => 0, hostVuJob: () => 0, netOp: () => -1,
         },
     };
     const gemBytes = await readFile("site/carts/demo-gem.wasm");
