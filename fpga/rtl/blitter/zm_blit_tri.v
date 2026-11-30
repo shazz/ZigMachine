@@ -14,9 +14,13 @@
 // edge that ends above the row: (mid, bot) takes over; a flat one is never walked), INI loads
 // the walker, PREA/PREB walk the t hidden rows.
 // CYCLES counts pixels, not clocks: unchanged.
+// PRE = 1 (PEREGRINE's 111.1 MHz): the walkers' PRE (their carry is a register), and "hidden rows left"
+// (t != 0, in front of the walkers' sa) is the register t_nz, loaded with t. The same clocks, the same pixels.
 `default_nettype none
 
-module zm_blit_tri (
+module zm_blit_tri #(
+    parameter PRE = 0
+) (
     input  wire               clk,
     input  wire               rst,
     input  wire               go,
@@ -53,17 +57,19 @@ module zm_blit_tri (
     reg [15:0] dy, t;
     reg signed [16:0] e_dx;
     reg dead;
+    reg t_nz = 1'b0;                // PRE: t != 0
+    wire t_live = PRE ? t_nz : t != 16'd0;
     wire signed [16:0] dx = {bx[15], bx} - {ax[15], ax};
     wire signed [16:0] ys = {7'd0, y}, lb = {l_by[15], l_by}, sb = {s_by[15], s_by};
 
     wire to_s = sid != 2'd0;
-    wire w_clr = st == PICK, w_ini = st == INI, w_sa = st == SPAN || st == PREA && !dead && t != 16'd0;
+    wire w_clr = st == PICK, w_ini = st == INI, w_sa = st == SPAN || st == PREA && !dead && t_live;
     wire w_sb = st == PREB || st == PIX || st == NEXTY;
     wire cy_l, cy_s;                    // a walker moved its x this clock
     wire signed [15:0] xa, xb;          // the long edge's x, the short edge's
-    zm_blit_twalk wl (.clk(clk), .clr(w_clr && !to_s), .ini(w_ini && !to_s), .kax(ax), .kdx(e_dx), .kdy(dy),
+    zm_blit_twalk #(.PRE(PRE)) wl (.clk(clk), .clr(w_clr && !to_s), .ini(w_ini && !to_s), .kax(ax), .kdx(e_dx), .kdy(dy),
         .sa(w_sa && (st == SPAN || !to_s)), .sb(w_sb && (st != PREB || !to_s)), .carry(cy_l), .x(xa));
-    zm_blit_twalk ws (.clk(clk), .clr(w_clr && to_s), .ini(w_ini && to_s), .kax(ax), .kdx(e_dx), .kdy(dy),
+    zm_blit_twalk #(.PRE(PRE)) ws (.clk(clk), .clr(w_clr && to_s), .ini(w_ini && to_s), .kax(ax), .kdx(e_dx), .kdy(dy),
         .sa(w_sa && (st == SPAN || to_s)), .sb(w_sb && (st != PREB || to_s)), .carry(cy_s), .x(xb));
 
     assign px_valid = st == PIX && x <= xend;
@@ -88,16 +94,17 @@ module zm_blit_tri (
             EDGE: begin
                 e_dx <= dx; dy <= by - ay;
                 t <= {6'd0, y} - ay;                  // rows above the first visible one
+                t_nz <= ({6'd0, y} - ay) != 16'd0;
                 dead <= ys >= $signed({by[15], by}); // the edge ends above it (the short one: go to (mid, bot))
                 if (to_s) s_by <= by; else l_by <= by;
                 st <= INI;
             end
             INI: st <= PREA;
-            PREA: if (dead || t == 16'd0) begin
+            PREA: if (dead || !t_live) begin
                     if (sid == 2'd0) begin sid <= 2'd1; st <= PICK; end
                     else if (dead && sid == 2'd1) begin sid <= 2'd2; st <= PICK; end
                     else st <= LINE;
-                end else begin t <= t - 16'd1; st <= PREB; end
+                end else begin t <= t - 16'd1; t_nz <= t != 16'd1; st <= PREB; end
             PREB: if (!cy_l && !cy_s) st <= PREA;
             LINE: begin
                 if (ys >= lb || y == ey1[9:0]) begin st <= IDLE; done <= 1'b1; end

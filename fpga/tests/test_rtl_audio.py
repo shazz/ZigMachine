@@ -48,6 +48,9 @@ BENCHES = {
     # the board SoC's core: stamped writes through zm_audio_sched (453 clocks a sample: room for a burst)
     "soc": ("zm_audio_soc", SOC, "tests/tb/audio_soc_tb.cpp", "-chparam SR_MOD 200000 -chparam YM_MOD 10", "tune"),
 }
+# PIPE = 1 (PEREGRINE's 111.1 MHz): the PCM product and the mix's bus registered; the same samples, bit for bit.
+PIPED = {"core": "core_pipe", "soc": "soc_pipe", "core100": "core100_pipe"}
+BENCHES |= {p: (*BENCHES[b][:3], BENCHES[b][3] + " -chparam PIPE 1", BENCHES[b][4]) for b, p in PIPED.items()}
 
 
 def _run(cmd: list[str], cwd: Path = BUILD) -> subprocess.CompletedProcess[str]:
@@ -110,8 +113,12 @@ def test_the_rom_plays_as_the_ym_file_in_the_machine() -> None:
         ("ym_core", []),
         ("soc", ["pcm.txt", "pcm.zig.raw"]),
         ("core100", ["pokey.txt", "pokey.zig.raw", "exact"]),
+        ("core_pipe", ["pcm.txt", "pcm.zig.raw", "exact"]),
+        ("soc_pipe", ["pcm.txt", "pcm.zig.raw"]),
+        ("core100_pipe", ["pokey.txt", "pokey.zig.raw", "exact"]),
     ],
-    ids=["pcm_exact", "ym_script", "ym_dump", "ym_dump_loop", "ym_test_hdmi", "soc_stamped_exact", "pokey_exact"],
+    ids=["pcm_exact", "ym_script", "ym_dump", "ym_dump_loop", "ym_test_hdmi", "soc_stamped_exact", "pokey_exact",
+         "pcm_exact_pipe", "soc_stamped_exact_pipe", "pokey_exact_pipe"],
 )
 def test_rtl_audio(bench: str, args: list[str]) -> None:
     r = _run([str(build_bench(bench)), *args])
@@ -177,6 +184,11 @@ MUTANTS = [
     ("pk_unmixed", "core100", "rtl/audio/zm_audio_mix.v", "pk_p <= pk_sum * kp;", "pk_p <= 32'd0;"),
     ("pk_no_silence", "core100", "rtl/audio/zm_audio_pokey.v", "if (silence) quiet <= 3'd4;", "if (silence) quiet <= 3'd0;"),
     ("pk_kp", "core100", "rtl/audio/zm_audio_mix.v", "6'd41: kp = 20'd872961;", "6'd41: kp = 20'd872960;"),
+    # PIPE = 1's stages: the product taken before its register (a state early), the right sum's state dropped,
+    # the clamp reading the bus before its register is loaded.
+    ("pipe_prod_early", "core_pipe", "rtl/audio/zm_audio_pcm.v", "pr = PIPE ? prod_q : prod;", "pr = prod;"),
+    ("pipe_no_m5", "core_pipe", "rtl/audio/zm_audio_pcm.v", "st <= PIPE ? M5 : NEXT;", "st <= NEXT;"),
+    ("pipe_clamp_early", "core_pipe", "rtl/audio/zm_audio_mix.v", "if (PIPE ? stage2 : stage) begin", "if (stage) begin"),
 ]
 ARGS = {
     "core": ["pcm.txt", "pcm.zig.raw", "exact"],
@@ -186,6 +198,7 @@ ARGS = {
     "ym_core": [],
     "soc": ["pcm.txt", "pcm.zig.raw"],
     "core100": ["pokey.txt", "pokey.zig.raw", "exact"],
+    "core_pipe": ["pcm.txt", "pcm.zig.raw", "exact"],
 }
 
 

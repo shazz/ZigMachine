@@ -30,7 +30,8 @@ module zm_audio_core #(
     parameter integer SR_INC = 441,
     parameter integer SR_MOD = 500000,
     parameter integer YM_INC = 1,
-    parameter integer YM_MOD = 25
+    parameter integer YM_MOD = 25,
+    parameter PIPE = 0                     // zm_audio_pcm's and zm_audio_mix's register stages (111.1 MHz)
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -108,7 +109,7 @@ module zm_audio_core #(
     wire signed [27:0] acc_l, acc_r;
     wire [31:0] ch_rd;
     reg         pcm_busy = 1'b0, late = 1'b0;
-    zm_audio_pcm u_pcm (
+    zm_audio_pcm #(.PIPE(PIPE)) u_pcm (
         .clk(clk), .rst(rst), .we(take && is_ch), .wch(addr[7:6]), .wf(addr[5:2]), .wd(wdata),
         .silence(reset_cmd), .rd(ch_rd), .start(strobe && !pcm_busy), .done(pcm_done),
         .acc_l(acc_l), .acc_r(acc_r), .overrun(overrun),
@@ -120,7 +121,7 @@ module zm_audio_core #(
     always @(posedge clk) pcm_ready <= rst ? 1'b0 : mix_start ? 1'b0 : pcm_ready | pcm_done;
 
     wire bad_cnt;
-    zm_audio_mix u_mix (
+    zm_audio_mix #(.PIPE(PIPE)) u_mix (
         .clk(clk), .rst(rst), .start(mix_start), .pcm_l(acc_l), .pcm_r(acc_r), .ym_sum(ym_sum), .ym_cnt(ym_cnt),
         .pk_sum(pk_sum), .pk_cnt(pk_cnt),
         .valid(smp_valid), .out_l(smp_l), .out_r(smp_r), .bad_cnt(bad_cnt));

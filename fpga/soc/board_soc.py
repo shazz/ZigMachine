@@ -19,7 +19,7 @@ from typing import Final
 FPGA: Final = Path(__file__).resolve().parent.parent
 VEXGEN: Final = FPGA / "build/vexgen"
 READS: Final = ("base", "fast", "prefetch")  # soc/zm_board_mem.py READ_MODES
-DIRECTIVES: Final = ("default", "explore", "closure", "fit", "fit_timing", "fit_netdelay")  # soc/zm_z7.py
+DIRECTIVES: Final = ("default", "explore", "closure", "fit", "fit_timing", "fit_netdelay", "perf")  # soc/zm_z7.py
 
 
 class BoardSocError(ValueError):
@@ -61,6 +61,8 @@ class SocParams:
     fresco_blend: bool = False  # FRESCO's blend modes + true-colour key (zm_video_comp.v BLEND, HW 1.22.0, R1): 0 = KESTREL's
     chisel_poly: bool = False  # CHISEL's POLY op (zm_blit POLY = 1, HW 1.21.0, R85 S2): ~+800 LUT, +5 DSP; 0 = KESTREL's
     vu1: bool = False  # VU1, the geometry core on HP2 beside CHISEL (soc/zm_vu.py, R85 phase C): 12 BRAM tiles; 0 = KESTREL's
+    chisel_tri_pre: bool = False  # CHISEL's TRIANGLE edge step registered (zm_blit TRI_PRE = 1): the same clocks and pixels
+    audio_pipe: bool = False  # CHORUS's PCM product and mix sums registered (zm_audio_soc PIPE = 1): the same samples
 
     def __post_init__(self) -> None:
         if self.ziggy_reads not in READS:
@@ -96,6 +98,8 @@ class SocParams:
             "astro": self.astro,
             "fresco_overlap": self.fresco_overlap,
             "chisel_poly": self.chisel_poly,
+            "audio_pipe": self.audio_pipe,
+            "chisel_tri_pre": self.chisel_tri_pre,
             "fresco_blend": self.fresco_blend,
             "vu1": self.vu1,
         }
@@ -134,6 +138,19 @@ PEREGRINE_F64: Final = replace(
 )
 PEREGRINE_BARD_FPU_SYS111: Final = replace(PEREGRINE_ZIGGY_SYS111, sound_core="VexRiscv_SndNdD32Dyn8SxFpu.v")
 
+# f64 at the card's 111.1 MHz (R85, 29 Nov, docs/hardware/boards/PEREGRINE_F64.md "111.1 MHz"): ZIGGY EPRF (EPR with the
+# D$ way mux registered, FpuCore's zero-latency cuts, f32 fdiv/fsqrt at the f32 core's 21/32 cycles), BARD with the
+# f32 FPU on KESTREL's 16 KiB D$ (Matt, 29 Nov: the 32 KiB D$ gained nothing on the board and the 3D pipeline wants
+# the BRAM), CHORUS's PIPE, and the `perf` directives (the 7020 is ~40 % LUT: timing synthesis, not fit's area one).
+PEREGRINE_BARD16_FPU_SYS111: Final = replace(PEREGRINE_ZIGGY_SYS111, sound_core="VexRiscv_SndNdD16Dyn8SxFpu.v")
+PEREGRINE_F64_SYS111: Final = replace(
+    PEREGRINE_BARD16_FPU_SYS111,
+    cpu_core="VexRiscv_I16w2D32w4SealFpuDZmx2EPRF.v",
+    audio_pipe=True,
+    chisel_tri_pre=True,
+    vivado_directives="perf",
+)
+
 # PEREGRINE's cheaper FRESCO plane (R85 improvement 4, 28 Nov): KESTREL's SoC with the compositor's
 # OVERLAP = 3 (rtl/video/zm_video_comp.v): the mix sweeps behind the paint, and a CLEAR fill is lazy.
 # The RTL replay measures a grouped plane line at max(paint, mix) instead of the sum, and no fill
@@ -152,6 +169,16 @@ PEREGRINE_SYS111_VU: Final = replace(PEREGRINE_SYS111_POLY, vu1=True)
 # 100 MHz with everything (improvement 5's f64 ZIGGY + BARD, FRESCO overlap, POLY).
 PEREGRINE_ALL_SYS111: Final = replace(PEREGRINE_BARD_FPU_SYS111, fresco_overlap=3, chisel_poly=True)
 PEREGRINE_ALL_F64: Final = replace(PEREGRINE_F64, fresco_overlap=3, chisel_poly=True)
+# Everything at 111.1 MHz, f64 included (builds s2/s3 of PEREGRINE_F64.md "111.1 MHz"), and the same without f64.
+PEREGRINE_ALL_F64_SYS111: Final = replace(PEREGRINE_F64_SYS111, fresco_overlap=3, chisel_poly=True)
+PEREGRINE_ALL_SYS111_PERF: Final = replace(
+    PEREGRINE_BARD16_FPU_SYS111,
+    fresco_overlap=3,
+    chisel_poly=True,
+    audio_pipe=True,
+    chisel_tri_pre=True,
+    vivado_directives="perf",
+)
 
 
 # R85 improvement 7a (29 Nov, "true colour first-class"): FRESCO's blend modes (ALPHA / ADD / SUB / MUL a plane)
@@ -165,3 +192,11 @@ PEREGRINE_ALL_BLEND_SYS111: Final = replace(PEREGRINE_ALL_SYS111, fresco_blend=T
 PEREGRINE_ALL_ZMX3_SYS111: Final = replace(PEREGRINE_ALL_SYS111, cpu_core=ziggy_core(32, 4, zmx3=True))
 # The one 7a bit (29 Nov): both halves of 7a on the 111.1 MHz combination.
 PEREGRINE_ALL_7A_SYS111: Final = replace(PEREGRINE_ALL_ZMX3_SYS111, fresco_blend=True)
+# 5 + 7a in one bit (29 Nov): PEREGRINE_ALL_F64_SYS111 (EPRF f64 ZIGGY, BARD D16 FPU, PIPE, TRI_PRE, `perf`) with
+# ZM-X v3 in the same ZIGGY (vexgen `vexgen-peregrine-f64-zmx3`) and the FRESCO blend modes. Caps 7, 8, 10; table 1.30.
+PEREGRINE_ALL_F64_TC7A_SYS111: Final = replace(
+    PEREGRINE_ALL_F64_SYS111, cpu_core="VexRiscv_I16w2D32w4SealFpuDZmx23EPRF.v", fresco_blend=True
+)
+# ...with VU1 on HP2 beside CHISEL (R85 phase C, docs/hardware/studies/PEREGRINE_VU.md): caps 7, 8, 9, 10 with a ZM_VU=1
+# system image; table 1.31. The VU's core is VexRiscv_VuD16Dyn8SxZmxT.v (make vexgen-vu).
+PEREGRINE_ALL_F64_TC7A_VU_SYS111: Final = replace(PEREGRINE_ALL_F64_TC7A_SYS111, vu1=True)

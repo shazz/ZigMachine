@@ -106,6 +106,45 @@ texture memory 128 KB as EXPLICIT texture pages the cart uploads (PS1/GS style; 
 the fallback), and an on-chip z-buffer 320x200 x 16 bit = 128 KB (640x400 would need tiling: out of scope).
 Sized after phase A measures the fill's split (texel fetch / pixel write / z) on the racer.
 
+## The direction: an army of RISC-V cores, one band of the screen each (Matt 29 Nov: "I love that!")
+
+PEREGRINE can't win on clock or on embedded memory (the PS2 had 4 MB of eDRAM at 48 GB/s). It wins on LUTs: ~37k free,
+and a BARD-class core is ~1.7-2.4k LUT, so 8-12 small 100+ MHz RISC-V cores fit. The limits are BRAM (~95 tiles) and DDR
+(four HP ports, shared). Band rendering turns that into a strength, Dreamcast-style (tiles on chip) but with parallel
+cores instead of a custom chip:
+
+- The frame (320x200) is split into N bands (8 x 25 lines). A band in RGB565 is 320 x 25 x 2 = 16 KB, its z the same:
+  each BAND CORE keeps colour + z for its band in its own BRAM (~8 tiles) and draws every polygon touching it there
+  (flat / Gouraud / textured / blended / z-tested) at BRAM speed, then writes the finished band to DDR ONCE.
+- So DDR sees each pixel once a frame whatever the overdraw: the overdraw happens in BRAM. The 128 KB global z-buffer of
+  the earlier BRAM plan goes away (each band core's 16 KB covers its band).
+- Pipeline: the VU1 transforms / clips / sorts and BINS polygons per band -> N band cores rasterise in parallel ->
+  FRESCO composites the frame (with improvement 7a's blend modes for glow layers). Each band core is a true-colour raster
+  engine in software (blend, z, texture lookups from a texture page in its BRAM or a shared one), so improvement 7's
+  blending and z come with little new RTL; CHISEL POLY stays for 8-bit work and as a setup engine.
+- To size: cores per band vs BRAM (colour 16 KB + z 16 KB + code/texture), the binning cost on the VU1, DDR bandwidth for
+  the band write-back (64 KB 8-bit / 128 KB TC a frame: small) and for textures, load balance (a busy band: steal work
+  or finer bands). Yardsticks: Kestrel Racing and Aura for Laura (each part's README).
+
+### Lessons from the Dreamcast's PowerVR2 (tile-based deferred rendering), for the band cores
+
+From Rodrigo Copetti's Dreamcast write-up (copetti.org, "Graphics": Holly, the Tile Accelerator, the ISP and TSP), the
+ideas that transfer to PEREGRINE's band cores (Matt, 29 Nov: "kind of funny to create a mix of the DC and PS2 pipelines":
+PS2-style programmable VUs for geometry, a Dreamcast-style deferred raster in bands, FRESCO's ST/Amiga planes on top):
+
+1. **Depth first, shade later.** The ISP resolved depth/stencil per tile before any shading; the TSP textured only the
+   visible pixels. A band core does a z pass over its polygons in BRAM, then shades/textures only the winners: overdraw
+   costs no texture fetch (Aura's hexagon tunnel overdraws 15-20 screens).
+2. **Translucency sorted per band.** The hardware sorted translucent primitives itself ("order-independent"); a band is
+   small, so sorting its translucent polygons in BRAM is cheap and carts need no global sort.
+3. **Compressed textures (VQ).** A codebook + one index per 2x2 block, decoded in hardware at no cost: ~8:1, so a 64 KB
+   texture page in BRAM holds what would take ~512 KB raw. The direct answer to the band cores' BRAM squeeze.
+4. **Binning granularity.** The Tile Accelerator binned per 32x32 tile and dropped clipped geometry; align our bands
+   with the VU's bin size (its per-record band mask costs ~3.5 % of the job, measured on the VU).
+
+Budget caveat (VU agent, 29 Nov): VU 12 tiles + 8 band cores x ~8 (colour + z only) is the whole ~75 free, before each
+core's own I$: band cores must be lean (tiny I$, no D$, LUTRAM tags) or fewer/taller bands; VQ textures matter.
+
 ## The yardstick
 
 Kestrel Racing's per-stage counters (transform / sort / fill; R82). The oval no longer separates the scenarios:

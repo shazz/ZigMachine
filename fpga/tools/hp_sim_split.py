@@ -9,7 +9,7 @@ hashes equal scene_hash.mjs's and the native host's for the same frames and disk
     uv run python tools/hp_sim_split.py tutorial --abi-skew 0x20000u --frames 2 --every 1
                                        # a cart claiming table 2.0: the system must refuse it
     uv run python tools/hp_sim_split.py tutorial --f64 --frames 6 --every 6
-                                       # PEREGRINE's images (ZM_FPU=2, SND_FPU=1) on build/soc_hp_snd_f64: the
+                                       # PEREGRINE's images (ZM_FPU=2, SND_FPU=1) on build/soc_hp_snd_f64f: the
                                        # RV32D ZIGGY + BARD's f32 FPU (R85 improvement 5; built by --f64 if missing)
 --build-only under prototypes/_gate_logs/build.lock, then --no-build under a sim lock.
 """
@@ -33,14 +33,15 @@ HCYC = FPGA / "build/hcycles"
 SOC = FPGA / "build/soc_hp_snd"
 # --f64: PEREGRINE's images and their model (docs/hardware/boards/PEREGRINE_F64.md). FLAVOUR is set once by main().
 F64_MAKE = ["ZM_FPU=2", "SND_FPU=1"]
-F64_CORES = ("build/vexgen/VexRiscv_I16w2D32w4SealFpuDZmx2EPR.v", "build/vexgen/VexRiscv_SndNdD32Dyn8SxFpu.v")
+# The 111.1 MHz set (PEREGRINE_F64_SYS111): ZIGGY EPRF, BARD's FPU on the 16 KiB D$, CHORUS's PIPE.
+F64_CORES = ("build/vexgen/VexRiscv_I16w2D32w4SealFpuDZmx2EPRF.v", "build/vexgen/VexRiscv_SndNdD16Dyn8SxFpu.v")
 FLAVOUR = {"suffix": "", "make": [], "soc": SOC}
 
 
 def f64_model() -> Path:
-    soc = FPGA / "build/soc_hp_snd_f64"
+    soc = FPGA / "build/soc_hp_snd_f64f"
     if not (soc / "hp_sim.json").exists():
-        cmd = ["uv", "run", "python", "-m", "soc.hp_sim", "--core", F64_CORES[0], "--sound-cpu", "--sound-core", F64_CORES[1]]
+        cmd = ["uv", "run", "python", "-m", "soc.hp_sim", "--core", F64_CORES[0], "--sound-cpu", "--sound-core", F64_CORES[1], "--audio-pipe"]
         subprocess.run([*cmd, "--out", str(soc)], cwd=FPGA, check=True)
     return soc
 
@@ -109,7 +110,7 @@ def main() -> int:
     ap.add_argument("--mono", action="store_true", help="the monolithic sim_snd image instead, for comparison")
     ap.add_argument("--abi-skew", default="", help="build the carts claiming this table version (ZM_CART_VERSION)")
     ap.add_argument("--run-id", default="split", help="suffix of the /dev/shm run directory")
-    ap.add_argument("--f64", action="store_true", help="PEREGRINE's ZM_FPU=2 + SND_FPU=1 images on build/soc_hp_snd_f64")
+    ap.add_argument("--f64", action="store_true", help="PEREGRINE's ZM_FPU=2 + SND_FPU=1 images on build/soc_hp_snd_f64f (the 111.1 MHz set)")
     ap.add_argument("--build-only", action="store_true")
     ap.add_argument("--no-build", action="store_true")
     a = ap.parse_args()

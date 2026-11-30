@@ -179,14 +179,14 @@ def _run(cmd: list[str], cwd: Path = BUILD) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=900, check=False)
 
 
-def build_tb(root: Path = FPGA, out: Path = BUILD, poly: int = 1) -> Path:
+def build_tb(root: Path = FPGA, out: Path = BUILD, poly: int = 1, pre: int = 0) -> Path:
     """The testbench over the RTL under `root` (the real tree, or a mutated copy), built in `out`."""
     out.mkdir(parents=True, exist_ok=True)
     reads = " ".join(str(root / "rtl/blitter" / f) for f in RTL)
     incs = f"-I{FPGA / 'gen'} -I{root / 'rtl/blitter'}"
     # POLY = 1: PEREGRINE's CHISEL (the POLY op, HW 1.21.0); every other script runs on it unchanged, and
     # KESTREL's POLY = 0 netlist is the same logic with the POLY paths tied off (a constant 0)
-    script = f"read_verilog {incs} {reads}; chparam -set POLY {poly} zm_blit; hierarchy -top zm_blit; proc; write_cxxrtl {out / 'zm_blit.cc'}"
+    script = f"read_verilog {incs} {reads}; chparam -set POLY {poly} -set TRI_PRE {pre} zm_blit; hierarchy -top zm_blit; proc; write_cxxrtl {out / 'zm_blit.cc'}"
     assert yowasp_yosys.run_yosys(["-q", "-p", script]) == 0, "yosys failed on zm_blit"
     exe = out / "blitter_tb"
     cmd = [
@@ -306,6 +306,55 @@ def test_a_triangle_row_costs_a_few_clocks_not_a_divide(oracle: dict[str, Path],
     for (name, rows, hidden), clk, px in zip(trispeed_script()[1], clocks, pixels, strict=True):
         print(f"{name}: {px} px, {clk} clocks")
         assert clk <= 1.1 * px + 6 * rows + 4.5 * hidden + 300, f"{name}: {clk} clocks for {px} px over {rows} rows"
+
+
+@pytest.fixture(scope="module")
+def tb_pre() -> Path:
+    return build_tb(out=BUILD / "pre1", pre=1)
+
+
+@pytest.mark.parametrize("mode", ["fast", "random"])
+@pytest.mark.parametrize("name", list(SCRIPTS))
+def test_the_registered_triangle_step_matches_the_machine(name: str, mode: str, tb_pre: Path, oracle: dict[str, Path]) -> None:
+    """TRI_PRE = 1 (PEREGRINE at 111.1 MHz: zm_blit_twalk's carry is a register), on every script."""
+    r = _run([str(tb_pre), f"{name}.txt", str(oracle[name]), mode, "11"])
+    assert r.returncode == 0, r.stdout[-2000:]
+
+
+def test_the_registered_triangle_step_costs_no_clock(oracle: dict[str, Path], tb: Path, tb_pre: Path) -> None:
+    """Every triangle of the speed script and of the 3000-triangle script takes the same clocks with TRI_PRE."""
+    for name in ("trispeed", "tri1"):
+        clocks = []
+        for exe, out in ((tb, f"{name}.pre0.out"), (tb_pre, f"{name}.pre1.out")):
+            assert _run([str(exe), f"{name}.txt", str(oracle[name]), "fast", "11", out]).returncode == 0
+            clocks.append([line.split()[6] for line in (BUILD / out).read_text().splitlines()])
+        assert clocks[0] == clocks[1] and len(clocks[0]) >= 5, name
+
+
+# TRI_PRE = 1's registers: the step that forgets e moved (an edge going right, one going left), the hidden-rows
+# flag that never falls. (The sign and dy taken at `ini` are for any caller: zm_blit_tri loads a cleared walker,
+# whose step is 0 for either sign, so no script can tell a mutant of that mux.)
+PRE_MUTANTS = [
+    ("pre_step_ignores_the_move", "zm_blit_twalk.v", "mv ? !ge_mv[17] : !ge_hold[17]", "!ge_hold[17]"),
+    ("pre_step_left_ignores_the_move", "zm_blit_twalk.v", "mv ? eadd[17] : e[17]", "e[17]"),
+    ("pre_hidden_rows_never_end", "zm_blit_tri.v", "t_nz <= t != 16'd1;", "t_nz <= 1'b1;"),
+]
+
+
+@pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")
+@pytest.mark.parametrize(("name", "file", "old", "new"), PRE_MUTANTS, ids=[m[0] for m in PRE_MUTANTS])
+def test_a_broken_registered_step_is_caught(name: str, file: str, old: str, new: str, oracle: dict[str, Path]) -> None:
+    work = FPGA / "build" / "tests" / "mutants" / f"blit_{name}"
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "rtl/blitter").mkdir(parents=True)
+    for f in FILES:
+        shutil.copy(FPGA / "rtl/blitter" / f, work / "rtl/blitter" / f)
+    text = (work / "rtl/blitter" / file).read_text()
+    assert text.count(old) == 1, f"{name}: the text to break is not unique in {file}"
+    (work / "rtl/blitter" / file).write_text(text.replace(old, new))
+    exe = build_tb(work, work, pre=1)
+    r = subprocess.run([str(exe), "tri1.txt", str(oracle["tri1"]), "fast", "11"], cwd=BUILD, capture_output=True, timeout=900, check=False)
+    assert r.returncode != 0, f"{name} went unnoticed"
 
 
 @pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")

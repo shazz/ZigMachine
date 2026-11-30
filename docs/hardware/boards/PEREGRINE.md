@@ -391,3 +391,26 @@ v2 core's 6: in the SoC's synthesis v3's six scale565 multipliers went to DSPs, 
 Zmx23 core named), the carts built `split-cart ZM_AUDIO=snd ZM_FPU=1 ZM_ZMX=1 ZM_ZMX2=1 ZM_ZMX3=1`. Boot prints
 `ZM ZMX3 1`; the capability word has bit 10 (fresco_blend) only on this bit (bcaps.c's probe). PLANES LAB
 (cart 170): keys e t y j cycle plane 0..3's mode, k the true-colour key; compare with the browser's picture.
+
+### The combined bit: f64 at 111.1 MHz and 7a (29 Nov, branch integ/peregrine-combined)
+
+`PEREGRINE_ALL_F64_TC7A_SYS111` = PEREGRINE_ALL_F64_SYS111 (docs/hardware/boards/PEREGRINE_F64.md "CHISEL TRI_PRE") with
+one ZIGGY holding both RV32D and ZM-X v3, `I16w2D32w4SealFpuDZmx23EPRF` (`make vexgen-peregrine-f64-zmx3`: EPRF's flags
++ `zmx3`), and `fresco_blend`. The merge regenerates EPRF, Zmx23E and the BARD cores byte for byte against both branches.
+`fresco_blend` travels in soc/zm_z7.py BoardOpts, so KESTREL's release elaborates as on origin/main (csr.json, .xdc,
+.tcl identical; platform_z7.v differs in LiteX's date and the clock tree comment's order only). The CSR map is set C's
+and the 7a bit's (one csr.json for all three).
+
+| bit | sys WNS / WHS | comp WNS | pix / pix5x WNS | LUT | FF | slices | BRAM tiles | DSP | .bit md5 |
+|---|---|---|---|---:|---:|---:|---:|---:|---|
+| PEREGRINE_ALL_F64_TC7A_SYS111 (`perf`, one seed) | +0.255 / +0.024 | +0.326 | +1.209 / +1.245 | 23,809 | 21,016 | 8,774 (66.0 %) | 59 | 85 | 6c92f7f0 |
+
+Every constraint is met, above the +0.2 ns bar on this placement (the f64 set moves ~0.2 ns between placements). Worst
+sys paths: CHORUS's PCM wrap (`u_pcm/c` -> `st` CE, 10 levels, +0.255), FpuCore's add -> `merge_discardPre`
+(12 levels, +0.319), ZM-X v3's result (`RS2` -> `execute_to_memory_ZMX3_RESULT`, 10 levels, +0.353), BARD's decode
+(+0.368, 77 % route).
+
+**Board plan**: the system image `make build/hcycles/split/board_snd_fpud/sys.bin ZM_AUDIO=snd ZM_FPU=2 SND_FPU=1`
+(table 1.30), carts `split-cart ZM_AUDIO=snd ZM_FPU=2 ZM_ZMX=1 ZM_ZMX2=1 ZM_ZMX3=1`. Boot prints `ZM ZMX3 1`,
+`ZM BLEND 1` and `ZM F64 1`; the capability word has bits 7, 8 and 10. Then the 7a plan (PLANES LAB e t y j / k, OBJ's
+radial blur) and the f64 plan (RAYTRACE key 6, bench f64.div) on the one bit.

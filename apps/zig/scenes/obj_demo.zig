@@ -1,31 +1,27 @@
 // --------------------------------------------------------------------------
-// OBJ 3D demo: a Wavefront OBJ (zigos/utils/obj_loader.zig) or a procedural
-// sphere or the GLENZ NEST, spun and drawn in six shading modes or as dots,
-// in fixed point on one plane.
-// It is also the board's polygon benchmark: the sphere's resolution goes up
-// and down, and the top lines show V/F and, where the host has a clock, the
-// fps and the cart's own time a frame.
+// OBJ 3D demo: a Wavefront OBJ (zigos/utils/obj_loader.zig), a procedural
+// sphere or the GLENZ NEST, spun and drawn in nine shading modes, in fixed
+// point. It is also the board's polygon benchmark: the top lines show V/F and,
+// where the host has a clock, the fps and the cart's own time a frame.
 //
-//   keys 1-5    the OBJECT: icosahedron, gem, sphere, GLENZ NEST (three
-//               nested shells, big faces: GLENZ there shows key C's split),
-//               RNO CUBE (Natrium's chamfered cube, best in ENVMAP)
-//   S           the SHADING: FLAT (CHISEL triangles, flat-lit), GLENZ (OR
-//               see-through), WIRE (every edge), SOFT (CPU scanline fill),
-//               GOURAUD (CPU, per-vertex light), HIDDEN (hidden-line wire),
-//               DOTS (one CPU byte a vertex, ink by depth), TEXTURE (bevelled
-//               tiles glued on), ENVMAP (a chrome sphere map read by the turned
-//               normals): both one CHISEL AFFINE op a frame over the faces'
-//               spans, set up with ZM-X's mulsh (obj/texmap.zig)
+//   keys 1-5    the OBJECT: icosahedron, gem, sphere, GLENZ NEST (GLENZ there
+//               shows key C's split), RNO CUBE (Natrium's cube, best in ENVMAP)
+//   S           the SHADING: FLAT, GLENZ, WIRE, SOFT (CPU fill), GOURAUD, HIDDEN,
+//               DOTS, TEXTURE, ENVMAP (the last two: one CHISEL AFFINE op a
+//               frame, set up with ZM-X mulsh, obj/texmap.zig)
 //   + / -       the sphere's resolution (13 levels, 36 to 3968 faces)
 //   C           where faces/edges go: CHISEL, the CPU below 8/16/24/48 rows, or the CPU
+//   B / V / N   the RADIAL BLUR experiment (obj/blurctl.zig): B OFF > FEEDBACK >
+//               MULTIPASS, V the centre (screen / object / orbiting light), N the
+//               strength (3 levels); the glow is its own plane under the object's
 //   Esc         back to the menu
-// The cart owns the keyboard (so + / - reach it, not the host's channel
-// change), and digits come through key() too.
+// The cart owns the keyboard (+ / - and the digits come through key()).
 //
 // Per frame it is all integers (obj/fixed3d.zig): a Q14 rotation matrix, one
 // divide per vertex, culling by screen winding, a radix depth sort, and the
 // faces and edges split between CHISEL and the CPU by size (obj/draw.zig).
-// Only the box the object covered last frame is erased.
+// Only the box the object covered last frame is erased. The object is on plane
+// 1; plane 0 is the blur's (off unless B), so FRESCO composites glow under it.
 // --------------------------------------------------------------------------
 const std = @import("std");
 const zg = @import("zigos");
@@ -39,6 +35,7 @@ const draw = @import("obj/draw.zig");
 const pal = @import("obj/palette.zig");
 const Hud = @import("obj/hud.zig").Hud;
 const textures = @import("obj/textures.zig");
+const blurctl = @import("obj/blurctl.zig");
 const MAX_SPANS = 16384; // the AFFINE list: 384 KB of cart RAM
 
 const MODELS = [_][]const u8{
@@ -50,6 +47,7 @@ const SPHERE: u8 = 2;
 const NEST: u8 = 3;
 const RNO: u8 = 4; // Natrium's chamfered cube (obj/rnocube.zig)
 const K_ESC: u32 = 0xE012;
+const OBJ_PLANE = 1; // the blur's glow is plane 0, under it
 // The old f32 steps a frame (0.019, 0.027, 0.011 rad) as Angles.
 const STEP = [3]fx.Angle{ fx.angle(0.019), fx.angle(0.027), fx.angle(0.011) };
 
@@ -64,6 +62,7 @@ pub const Demo = struct {
     spans: []zg.chisel_v2.Span = &.{},
     tex: []u8 = &.{},
     hud: Hud = .{},
+    blur: blurctl.Ctl = .{},
     object: u8 = 0,
     mode: draw.Mode = .flat,
     level: u8 = 0, // the sphere's
@@ -74,7 +73,6 @@ pub const Demo = struct {
     wants_quit: bool = false,
 
     pub fn init(self: *Demo, zigos: *zg.ZigOS) void {
-        zg.Console.log("obj_demo init", .{});
         self.* = .{}; // the cart is `undefined` (zeroed), not default-initialised
         self.loader = &zg.mem.mustAlloc(zg.obj.Mesh, 1)[0];
         self.mesh = &zg.mem.mustAlloc(fmesh.Mesh, 1)[0];
@@ -85,7 +83,8 @@ pub const Demo = struct {
         textures.natrium(self.tex[textures.BYTES..]);
         self.os = zigos;
         self.blitter.init();
-        const fb = &zigos.lfbs[0];
+        self.blur.init(&zigos.lfbs[0]);
+        const fb = &zigos.lfbs[OBJ_PLANE];
         fb.is_enabled = true;
         pal.fixed(fb);
         zigos.setBackgroundColor(.{ .r = 6, .g = 8, .b = 18, .a = 255 });
@@ -106,7 +105,8 @@ pub const Demo = struct {
 
     /// The mode's palette; GLENZ NEST has its own GLENZ one (red and white).
     fn palette(self: *Demo) void {
-        pal.program(&self.os.lfbs[0], self.mode, self.object == NEST);
+        pal.program(&self.os.lfbs[OBJ_PLANE], self.mode, self.object == NEST);
+        self.blur.lumaTable(&self.os.lfbs[OBJ_PLANE]);
     }
 
     /// The OBJ text through the loader (f32, once a model), into the Q14 mesh.
@@ -135,6 +135,9 @@ pub const Demo = struct {
                 self.palette();
             },
             'c', 'C' => self.split = (self.split + 1) % @as(u8, draw.SPLITS.len),
+            'b', 'B' => self.blur.cycleMode(&self.os.lfbs[0]),
+            'v', 'V' => self.blur.cycleWhere(),
+            'n', 'N' => self.blur.cycleLevel(),
             '+', '=' => self.resolution(1),
             '-', '_' => self.resolution(-1),
             else => {},
@@ -166,13 +169,17 @@ pub const Demo = struct {
 
     pub fn render(self: *Demo, zigos: *zg.ZigOS, dt: f32) void {
         _ = dt;
-        const fb = &zigos.lfbs[0];
+        const fb = &zigos.lfbs[OBJ_PLANE];
         self.erase(fb);
         const split = draw.SPLITS[self.split];
         draw.draw(.{ .fb = fb, .b = &self.blitter, .m = self.mesh, .fr = self.frame, .split = split, .spans = self.spans, .tex = self.tex }, self.mode);
         self.drawn = self.frame.box;
+        self.hud.blurStart();
+        self.blur.run(fb, &zigos.lfbs[0], self.drawn);
+        self.hud.blurEnd();
+        var bbuf: [32]u8 = undefined;
         const level: ?u8 = if (self.object == SPHERE) self.level else null;
-        self.hud.draw(zigos, fb, .{ .mode = draw.NAMES[@intFromEnum(self.mode)], .object = OBJECTS[self.object], .level = level, .split = split.name, .v = self.mesh.nverts, .f = self.mesh.nfaces });
+        self.hud.draw(zigos, fb, .{ .mode = draw.NAMES[@intFromEnum(self.mode)], .object = OBJECTS[self.object], .level = level, .split = split.name, .v = self.mesh.nverts, .f = self.mesh.nfaces, .blur = self.blur.status(&bbuf), .blur_on = self.blur.mode != .off });
         self.hud.workEnd();
     }
 

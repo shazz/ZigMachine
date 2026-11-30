@@ -123,10 +123,22 @@ vexgen-peregrine-zmx3:
 # behind vexgen/src/main/scala/zm/ZmDBus64.scala's 32-bit Wishbone; `fpupipe` and `roundpipe`: the timing)
 # on improvement 3's D$ + ZM-X v2, and
 # BARD with the f32 FPU and a 32 KiB D$. tests/test_f64.py runs every FpuD netlist.
+# EPRF: the 111.1 MHz f64 core (docs/hardware/boards/PEREGRINE_F64.md "111.1 MHz"): EPR with the D$'s way mux
+# registered, FpuCore's zero-latency cuts (vexgen/patches/fpucore_timing111.patch) and f32 fdiv/fsqrt at the f32
+# core's cycles. SndNdD16Dyn8SxFpu: KESTREL's BARD (D$ 16 KiB) + the f32 FPU (Matt, 29 Nov: the 32 KiB D$ gained nothing).
+F64_111 := dmux,addpipe,mulpipe,backpipe,mergepipe,singlefast,divdirect
 .PHONY: vexgen-peregrine-f64
 vexgen-peregrine-f64:
 	vexgen/gen.sh I16w2D32w4SealFpuDZmx2EPR:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe \
-		SndNdD32Dyn8SxFpu:16384:2:32768:2:snd,nodiv,dynpred,h8,shex,fpu
+		I16w2D32w4SealFpuDZmx2EPRF:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe,$(F64_111) \
+		SndNdD32Dyn8SxFpu:16384:2:32768:2:snd,nodiv,dynpred,h8,shex,fpu \
+		SndNdD16Dyn8SxFpu:16384:2:16384:2:snd,nodiv,dynpred,h8,shex,fpu
+
+# 5 + 7a in one ZIGGY (29 Nov, soc/board_soc.py PEREGRINE_ALL_F64_TC7A_SYS111): EPRF with ZM-X v3's RGB565 ops
+# (`zmx3` implies `zmx2`). Its name holds "FpuD" and "Zmx23", so tests/test_f64.py AND test_zmx3.py run it.
+.PHONY: vexgen-peregrine-f64-zmx3
+vexgen-peregrine-f64-zmx3:
+	vexgen/gen.sh I16w2D32w4SealFpuDZmx23EPRF:16384:2:32768:4:seal,double,zmxearly,zmx3,fpupipe,roundpipe,$(F64_111)
 
 # PEREGRINE R85 improvement 6 phase C: VU1, the async geometry core (docs/hardware/studies/PEREGRINE_VU.md): BARD's
 # Dyn8Sx shape (I$ and D$ 16 KB: a smaller D$ saves no BRAM, PEREGRINE_VU.md section 6) with the divider, ZM-X v1 and the scratchpad port, modules prefixed ZmVu_.

@@ -16,10 +16,13 @@
 //   pokey = pk_sum / pk_cnt / 60 = (pk_sum x KP[pk_cnt]) >> 8,
 //   KP[c] = round(2^31 / (60 c)), tabled for c = 38..43 (44.1 kHz takes 40 or 41
 // machine cycles a sample on either clock); any other count mixes no POKEY.
-// Two clocks from `start` to `valid`, one multiplier.
+// Two clocks from `start` to `valid`, one multiplier. PIPE = 1 (PEREGRINE's 111.1 MHz sys clock): the bus
+// sums are registered before the clamp, three clocks, the same samples (pcm_l/pcm_r are read at the same clock).
 `default_nettype none
 
-module zm_audio_mix (
+module zm_audio_mix #(
+    parameter PIPE = 0
+) (
     input  wire               clk,
     input  wire               rst,
     input  wire               start,
@@ -64,22 +67,28 @@ module zm_audio_mix (
     reg  [32:0] ym_p = 33'd0;
     reg  [31:0] pk_p = 32'd0;
     wire signed [28:0] pk = $signed({5'd0, pk_p[31:8]});
-    reg         stage = 1'b0;
+    reg         stage = 1'b0, stage2 = 1'b0;
+    reg  signed [28:0] sum_l = 29'sd0, sum_r = 29'sd0;   // PIPE: the bus, a clock before its clamp
     wire signed [28:0] ym = $signed({4'd0, ym_p[32:8]});
     always @(posedge clk) begin
         if (rst) begin
-            {valid, stage, bad_cnt} <= 0;
+            {valid, stage, stage2, bad_cnt} <= 0;
         end else begin
             stage <= start;
             bad_cnt <= start && k == 17'd0 && ym_cnt != 7'd0;
-            valid <= stage;
+            stage2 <= stage;
+            valid <= PIPE ? stage2 : stage;
             if (start) begin
                 ym_p <= ym_sum * k;
                 pk_p <= pk_sum * kp;
             end
             if (stage) begin
-                out_l <= to16(pcm_l + ym + pk);
-                out_r <= to16(pcm_r + ym + pk);
+                sum_l <= pcm_l + ym + pk;
+                sum_r <= pcm_r + ym + pk;
+            end
+            if (PIPE ? stage2 : stage) begin
+                out_l <= PIPE ? to16(sum_l) : to16(pcm_l + ym + pk);
+                out_r <= PIPE ? to16(sum_r) : to16(pcm_r + ym + pk);
             end
         end
     end
