@@ -362,6 +362,23 @@ feeds them: transform / clip / sort, then bin per band.
 - Milestone 1: the cart's wasm is byte-identical with the VU code paths in the source (`fx.zig`'s mulsh is comptime-gated on the VU's
   root declaring `vu_zmx`).
 
+## 11b. The bitstream (29 Nov)
+
+`PEREGRINE_ALL_F64_TC7A_VU_SYS111` (soc/board_soc.py) = the combined set D + `vu1`, Vivado 2026.1 `perf`, 111.1 MHz:
+
+| run | sys WNS / WHS | comp | LUT | BRAM tiles | DSP |
+|---|---|---|---|---|---|
+| s1 `perf` (kept) | +0.092 / +0.017 | +0.566 | 26,814 | 71 | 89 |
+| s2 `explore` | +0.073 / +0.053 | | | | |
+| set D (no VU) | +0.255 / +0.024 | +0.326 | 23,809 | 59 | 85 |
+
+The VU costs what the OOC block said (+3,005 LUT, +12 tiles, +4 DSP). Every constraint is met but sys sits under the
++0.2 ns margin; the worst paths are the VU core's own execute -> fetch (decode RS2 -> fetchPc), as in the OOC run, so the
+lever is in the core (relaxed PC, or the VU on its own slower clock), not the bus glue. Card: prototypes/peregrine_day1/
+combined/E (table 1.31, ZM_VU=1). The 32X disk leaves too little cart RAM for the list beside the track library, so
+there the program and list live in the library's stage past the frame scratch, placed again after every drain
+(vupath.zig stage()).
+
 ## 12. Next
 
 1. (done) The SoC block, its OOC timing, the ABI and firmware (sections 7 and above).
