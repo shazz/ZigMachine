@@ -41,4 +41,5 @@ export const PINS_NEST = {
 
 // The glow plane (plane 0, the radial blur) of the icosahedron in FLAT at frames 60 and 120 (FEEDBACK:
 // the streaks build) / frame 60 and 120 (MULTIPASS): sha256 first 16 hex of the 320x200 plane.
-export const PINS_BLUR = { feedback: ["b03d9162c0f1244b", "66e28d98ca688382"], multipass: ["eaa1609fd94369bd", "14edaa7b2a705748"] };
+// tc_*: the TC blur's raw glow plane (plane 2, u16) at frames 60 and 120 and the machine's composited picture at frame 60.
+export const PINS_BLUR = { tc_feedback: { glow: ["e54e8dcd69bd6bd8", "93254c5725b79867"], picture: "1a7aab273f7eea8a" }, tc_multipass: { glow: ["65fd1da5ccff6606", "b74061c96d804e00"], picture: "30f1bad93e821b58" }, feedback: ["b03d9162c0f1244b", "66e28d98ca688382"], multipass: ["eaa1609fd94369bd", "14edaa7b2a705748"] };

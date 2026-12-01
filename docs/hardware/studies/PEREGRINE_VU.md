@@ -384,7 +384,7 @@ there the program and list live in the library's stage past the frame scratch, p
 | path | OSD fps | cart_c (Mc) | frame_c (Mc) |
 |---|---|---|---|
 | CPU (POL), SHOT0132 | 33.8-34.3 | 2.90 | 3.22 |
-| VU1 (F8) | 51-60 (55.1 at the glass stats read) | 1.69 | 2.00 |
+| VU1 (F8) | ~57 average, 51 where polygons are densest, 60 peaks (55.1 at the glass stats read) | 1.69 | 2.00 |
 
 The first real VU run: +60 % fps, the prediction (58-60) not quite reached: the frame still sits at ~2.0 Mc, inside the
 1.75-2.1 Mc band. The `racer,vu,*` console lines do not reach the board's syslog or UART (glass's stdout is a pipe),

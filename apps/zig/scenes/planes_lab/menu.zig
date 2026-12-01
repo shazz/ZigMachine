@@ -8,10 +8,15 @@
 //   d  redraw STATIC / FULL / BAND    b  the band's lines (8 16 32 64 100)
 //   r  raster OFF / COPPER / HBL      c / x  CPU load up / down      h  the HUD on / off
 //   e t y j  plane 0 / 1 / 2 / 3's blend mode (ALPHA ADD SUB MUL, HW 1.22.0)
+//   F1 F2 F3 F4  the presets ADD GLOW / SUB SHADOW / MUL TINT / TC KEY; l  the next preset (a host
+//   without F keys); then e t y j / k change the blend, the picture stays (any other key leaves it)
 //   k  the true-colour key on / off   g  the defaults        Escape  back to the menu
 // --------------------------------------------------------------------------
 const cfg = @import("config.zig");
 const Config = cfg.Config;
+
+const K_F1: u32 = 0xE001; // the hosts' F1..F10 = 0xE001..0xE00A
+const K_F4: u32 = 0xE004;
 
 pub const Field = enum(u4) { planes, kind0, kind1, kind2, kind3, redraw, band, raster, load, hud, blend0, blend1, blend2, blend3, key };
 pub const FIELDS = @typeInfo(Field).@"enum".fields.len;
@@ -63,6 +68,8 @@ pub fn change(c: Config, f: Field, by: i8) Config {
 pub fn key(c: Config, cp: u32) ?Config {
     var o = c;
     switch (cp) {
+        K_F1...K_F4 => return Config.preset(@enumFromInt(1 + cp - K_F1), c),
+        'l', 'L' => return Config.preset(@enumFromInt(1 + @intFromEnum(c.scene) % 4), c),
         '0'...'4' => o.n = @intCast(cp - '0'),
         'n', 'N' => return change(c, .planes, 1),
         'u', 'U' => return change(c, .kind0, 1),

@@ -13,6 +13,10 @@
 //     (composite_hash.mjs, the machine's own mixer), since a mode moves the picture and no plane's
 //     pixels: ADD, SUB and MUL on an 8-bit plane and ADD on a true-colour one each differ from ALPHA
 //     and from one another, the planes' own frames do not move; the key does move them (alpha 0)
+//   - the PRESETS (F1-F4 = key:0xE001..0xE004, l the next one): ADD GLOW, SUB SHADOW, MUL TINT, TC KEY, hashed
+//     composited and STATIC; four different pictures; each differs from itself with its effect plane cycled
+//     back to ALPHA (t presses, k for the key: the effect is what the blend mode does); l = F1, l l = F2;
+//     a blend key keeps the picture (planes' pixels unmoved), a layout key (u) drops it
 //   - each configuration's frames equal apps/harness/planes_lab_pin.json (re-bless a deliberate
 //     change with --bless)
 //   node apps/harness/planes_lab_check.mjs [--bless] [--break static|raster]
@@ -82,6 +86,12 @@ const blends = {
     c_tc_add: runc([...B4, "j"]), // plane 3 (TCF) ADD over the three below
     c_key: runc([...B4, "k"]),
 };
+const F1 = "key:57345", F2 = "key:57346", F3 = "key:57347", F4 = "key:57348"; // the hosts' F1..F4 (0xE001..)
+const presets = {
+    p_glow: runc([F1]), p_shadow: runc([F2]), p_mul: runc([F3]), p_tckey: runc([F4]),
+    p_glow_alpha: runc([F1, "t", "t", "t"]), // ADD -> SUB -> MUL -> ALPHA on plane 1
+    p_shadow_alpha: runc([F2, "t", "t"]), p_mul_alpha: runc([F3, "t"]), p_tckey_nokey: runc([F4, "k"]),
+};
 const planesSub = run([...B2, "t", "t"]), planesAlpha = run(B2), planesKey = run([...B4, "k"]), planes4 = run(B4);
 
 console.log("planes_lab_check:");
@@ -107,7 +117,19 @@ ok(planesSub.join() === planesAlpha.join(), "a blend mode moves no plane's pixel
 ok(planesKey[30] !== planes4[30], "the true-colour key does (its pixels go transparent)");
 ok(allSame(blends.c_mul), "STATIC under MUL: every picture identical");
 
-const pins = Object.fromEntries(Object.entries({ ...runs, ...blends }).map(([k, h]) => [k, [h[10], h[30], h[44]]]));
+const pv = (h) => h[30];
+ok(new Set(["p_glow", "p_shadow", "p_mul", "p_tckey"].map((k) => pv(presets[k]))).size === 4, "ADD GLOW, SUB SHADOW, MUL TINT and TC KEY: four different pictures");
+for (const [k, alpha] of [["p_glow", "p_glow_alpha"], ["p_shadow", "p_shadow_alpha"], ["p_mul", "p_mul_alpha"], ["p_tckey", "p_tckey_nokey"]]) {
+    ok(pv(presets[k]) !== pv(presets[alpha]), `${k}: differs from itself with the effect off (ALPHA / no key)`);
+    ok(allSame(presets[k]), `${k}: STATIC, every picture identical`);
+}
+ok(pv(runc(["l"])) === pv(presets.p_glow) && pv(runc(["l", "l"])) === pv(presets.p_shadow), "l walks the presets: F1, then F2");
+ok(pv(runc(["setShadeMode:0", F2])) === pv(presets.p_shadow), "a preset key from another configuration builds the same picture");
+const presetPlanes = run([F1, "h"]), presetBlend = run([F1, "t"]), presetLayout = run([F1, "u"]);
+ok(presetBlend[30] === run([F1])[30], "a blend key keeps the preset's picture (the planes' pixels do not move)");
+ok(presetLayout[30] !== run([F1])[30] && presetPlanes[30] !== run([F1])[30], "a layout key (u kind, h HUD) drops the picture for the stripes");
+
+const pins = Object.fromEntries(Object.entries({ ...runs, ...blends, ...presets }).map(([k, h]) => [k, [h[10], h[30], h[44]]]));
 if (BLESS && !BREAK) {
     writeFileSync(PIN, JSON.stringify(pins, null, 1) + "\n");
     console.log(`planes_lab_check: blessed ${PIN}`);

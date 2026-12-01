@@ -74,6 +74,8 @@ pub const Blend = enum(u2) {
 /// The true-colour planes' key colour when `key` is on: their off-band pixels (pattern.fill16) are drawn in it.
 pub const TC_KEY: u16 = 0x0000;
 
+pub const Scene = @import("scene_kind.zig").Scene;
+
 pub const BANDS = [_]u16{ 8, 16, 32, 64, 100 };
 /// The busy loop's iterations a frame (an LCG step each).
 pub const LOADS = [_]u32{ 0, 25_000, 50_000, 100_000, 200_000, 400_000, 800_000, 1_600_000 };
@@ -93,7 +95,26 @@ pub const Config = struct {
     hud: bool = true,
     blend: [NB_PLANES]Blend = .{ .alpha, .alpha, .alpha, .alpha }, // HW 1.22.0
     key: bool = false, // the true-colour planes' off-band pixels transparent (HW 1.22.0)
+    scene: Scene = .none, // a preset's picture instead of the stripes (see sameLayout)
 
+    /// The preset `s`: 8-bit picture, true-colour effect layer, ALPHA title; no HUD (the title is the label).
+    pub fn preset(s: Scene, from: Config) Config {
+        var c = Config{ .n = 3, .kinds = .{ .normal, .tc, .normal, .normal }, .hud = false, .scene = s, .load_i = from.load_i };
+        c.blend[1] = switch (s) {
+            .add_glow => .add,
+            .sub_shadow => .sub,
+            .mul_tint => .mul,
+            else => .alpha,
+        };
+        c.key = s == .tc_key;
+        return c;
+    }
+    /// A key keeps the preset's picture only if it leaves the planes alone (blend, key, load): the
+    /// picture is drawn for this layout, so ADD -> SUB on the same glow is a comparison.
+    pub fn keepsScene(c: Config, old: Config) bool {
+        return c.n == old.n and c.hud == old.hud and c.redraw == old.redraw and c.raster == old.raster and
+            std.mem.eql(Kind, &c.kinds, &old.kinds);
+    }
     pub fn enabled(c: Config, p: usize) bool {
         return p < c.n;
     }

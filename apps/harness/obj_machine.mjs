@@ -10,6 +10,8 @@ const PAGES = 128; // SHARED_PAGES in machine/sdk/memmap.zig
 const OFF_PAL = 0x0100, REG_FB_STRIDE = 0x34, REG_FB_BASE = 0x44; // memmap.zig
 export const W = 320, H = 200;
 const OBJ_PLANE = 1; // the object; plane 0 is the radial blur's glow under it
+export const TC_PLANE = 2; // the TC blur's glow, ADDed over the object (REG_BLEND's nibble 2 = 1)
+const REG_BLEND = 0x02;
 // The rows the object can reach (radius 1 at DIST 3.2, FOV 150: |dy| <= 69):
 // the HUD lines sit outside them, so these rows are the object alone.
 export const OBJ_Y0 = 24, OBJ_Y1 = 176;
@@ -65,7 +67,19 @@ export async function bootObj(cartPath = "site/carts/demo-obj.wasm", onLog = () 
         const p = pal(), idx = rows(0, H), g = glow(), gp = palOf(0);
         return png(path, Uint32Array.from(idx, (v, i) => (v && p[v] >>> 24 ? p[v] : g[i] ? gp[g[i]] : 0xff120806)), W, H);
     };
-    return { memory, machine, demo, frame, pixel, rows, hash, hashOf, clearRows, indices, pal, stride, shot, glow };
+    // The TC glow plane (RGB565, 320 wide) as u16 pixels: all zero while no TC mode is on.
+    const tcGlow = () => { const s = strideOf(TC_PLANE) / 2, o = new Uint16Array(W * H), all = new Uint16Array(memory.buffer, VB + regs().getUint32(REG_FB_BASE + 4 * TC_PLANE, true), s * H); for (let y = 0; y < H; y++) o.set(all.subarray(y * s, y * s + W), y * W); return o; };
+    const blendOf = (p) => (regs().getUint16(REG_BLEND, true) >> (4 * p)) & 15; // 0 ALPHA 1 ADD 2 SUB 3 MUL
+    // One frame like frame(), but composited by the machine's own mixer (what FRESCO shows: the ADD of the TC glow
+    // over the object): the 400x280 RGBA picture, a copy.
+    const mixFrame = () => {
+        machine.hwClear(); demo.frame(1000 / 60); machine.hwMixBegin();
+        for (let p = 0; p < machine.hwPlanesNumber(); p++) if (demo.isPlaneEnabled(p)) { machine.hwRenderPlane(p); machine.hwMixPlane(p); }
+        return new Uint8Array(memory.buffer, machine.hwMixPtr(), machine.hwPhysWidth() * machine.hwPhysHeight() * 4).slice();
+    };
+    const setBlend = (p, m) => { const r = regs(), v = r.getUint16(REG_BLEND, true); r.setUint16(REG_BLEND, (v & ~(15 << (4 * p))) | (m << (4 * p)), true); };
+    const mixShot = (path, pic) => png(path, new Uint32Array(pic.buffer), machine.hwPhysWidth(), machine.hwPhysHeight());
+    return { memory, machine, demo, tcGlow, blendOf, setBlend, mixFrame, mixShot, frame, pixel, rows, hash, hashOf, clearRows, indices, pal, stride, shot, glow };
 }
 
 export const key = (S, ch) => S.demo.key(typeof ch === "number" ? ch : ch.charCodeAt(0));

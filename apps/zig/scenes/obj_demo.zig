@@ -12,7 +12,7 @@
 //   + / -       the sphere's resolution (13 levels, 36 to 3968 faces)
 //   C           where faces/edges go: CHISEL, the CPU below 8/16/24/48 rows, or the CPU
 //   B / V / N   the RADIAL BLUR experiment (obj/blurctl.zig): B OFF > FEEDBACK >
-//               MULTIPASS, V the centre (screen / object / orbiting light), N the
+//               MULTIPASS > TC FEEDBACK > TC MULTIPASS (a true-colour glow ADDED over the object), V the centre (screen / object / orbiting light), N the
 //               strength (3 levels); the glow is its own plane under the object's
 //   Esc         back to the menu
 // The cart owns the keyboard (+ / - and the digits come through key()).
@@ -135,7 +135,7 @@ pub const Demo = struct {
                 self.palette();
             },
             'c', 'C' => self.split = (self.split + 1) % @as(u8, draw.SPLITS.len),
-            'b', 'B' => self.blur.cycleMode(&self.os.lfbs[0]),
+            'b', 'B' => self.blur.cycleMode(&self.os.lfbs[0], &self.os.lfbs[blurctl.TC_PLANE]),
             'v', 'V' => self.blur.cycleWhere(),
             'n', 'N' => self.blur.cycleLevel(),
             '+', '=' => self.resolution(1),
