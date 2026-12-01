@@ -379,6 +379,17 @@ combined/E (table 1.31, ZM_VU=1). The 32X disk leaves too little cart RAM for th
 there the program and list live in the library's stage past the frame scratch, placed again after every drain
 (vupath.zig stage()).
 
+### 11c. On the board (30 Nov, Matt, set E, RACER VU 32X on DXBAY)
+
+| path | OSD fps | cart_c (Mc) | frame_c (Mc) |
+|---|---|---|---|
+| CPU (POL), SHOT0132 | 33.8-34.3 | 2.90 | 3.22 |
+| VU1 (F8) | 51-60 (55.1 at the glass stats read) | 1.69 | 2.00 |
+
+The first real VU run: +60 % fps, the prediction (58-60) not quite reached: the frame still sits at ~2.0 Mc, inside the
+1.75-2.1 Mc band. The `racer,vu,*` console lines do not reach the board's syslog or UART (glass's stdout is a pipe),
+so the proof is the OSD fps and `glass ctl stats`.
+
 ## 12. Next
 
 1. (done) The SoC block, its OOC timing, the ABI and firmware (sections 7 and above).
