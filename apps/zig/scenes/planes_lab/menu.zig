@@ -7,12 +7,13 @@
 //   0-4 (or n)  enabled planes        u i o p  plane 0 / 1 / 2 / 3's kind (NORM OVER TC TCF)
 //   d  redraw STATIC / FULL / BAND    b  the band's lines (8 16 32 64 100)
 //   r  raster OFF / COPPER / HBL      c / x  CPU load up / down      h  the HUD on / off
-//   g  the defaults                   Escape  back to the menu
+//   e t y j  plane 0 / 1 / 2 / 3's blend mode (ALPHA ADD SUB MUL, HW 1.22.0)
+//   k  the true-colour key on / off   g  the defaults        Escape  back to the menu
 // --------------------------------------------------------------------------
 const cfg = @import("config.zig");
 const Config = cfg.Config;
 
-pub const Field = enum(u4) { planes, kind0, kind1, kind2, kind3, redraw, band, raster, load, hud };
+pub const Field = enum(u4) { planes, kind0, kind1, kind2, kind3, redraw, band, raster, load, hud, blend0, blend1, blend2, blend3, key };
 pub const FIELDS = @typeInfo(Field).@"enum".fields.len;
 
 pub fn label(f: Field) []const u8 {
@@ -27,6 +28,11 @@ pub fn label(f: Field) []const u8 {
         .raster => "RASTER",
         .load => "CPU LOAD",
         .hud => "HUD",
+        .blend0 => "P0 BLEND",
+        .blend1 => "P1 BLEND",
+        .blend2 => "P2 BLEND",
+        .blend3 => "P3 BLEND",
+        .key => "TC KEY",
     };
 }
 
@@ -44,6 +50,11 @@ pub fn change(c: Config, f: Field, by: i8) Config {
         .raster => o.raster = cfg.cycle(cfg.Raster, c.raster, by),
         .load => o.load_i = @intCast(@max(0, @min(@as(i16, cfg.LOADS.len - 1), @as(i16, c.load_i) + by))),
         .hud => o.hud = !c.hud,
+        .blend0, .blend1, .blend2, .blend3 => {
+            const p = @intFromEnum(f) - @intFromEnum(Field.blend0);
+            o.blend[p] = cfg.cycle(cfg.Blend, c.blend[p], by);
+        },
+        .key => o.key = !c.key,
     }
     return o;
 }
@@ -64,6 +75,11 @@ pub fn key(c: Config, cp: u32) ?Config {
         'c', 'C' => return change(c, .load, 1),
         'x', 'X' => return change(c, .load, -1),
         'h', 'H' => return change(c, .hud, 1),
+        'e', 'E' => return change(c, .blend0, 1),
+        't', 'T' => return change(c, .blend1, 1),
+        'y', 'Y' => return change(c, .blend2, 1),
+        'j', 'J' => return change(c, .blend3, 1),
+        'k', 'K' => return change(c, .key, 1),
         'g', 'G' => o = .{},
         else => return null,
     }

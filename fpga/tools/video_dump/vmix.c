@@ -16,7 +16,13 @@
  * 65,536 colour x alpha pairs and on random 4-canvas stacks): putImageData
  * premultiplies, P = round(c * a / 255); each canvas is then drawn source-over,
  * D = P + (D * (256 - a) >> 8). That is Skia's software path; a GPU compositor
- * rounds differently (up to 4 levels on partial alpha). */
+ * rounds differently (up to 4 levels on partial alpha).
+ *
+ * Blend modes (HW 1.22.0, machine/video_blend.zig): a frame recorded with f<N>.blend (each plane's line
+ * records: mode [1:0], drawn [2], full [3]) mixes a plane's layer by its line's mode over its span (the
+ * row if full, else the window's columns), source-over elsewhere; the browser then shows the machine's
+ * own picture (hwMixPtr), which this rebuilds independently: ADD min(255, D + P), SUB max(0, D - P),
+ * MUL D (256 - a + P) >> 8. Without the file every line is ALPHA, the stacked canvases above. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +39,25 @@ static uint8_t k_tube[3] = {0x00, 0x00, 0x00};
 
 static unsigned div255(unsigned x) { return (x + 128 + ((x + 128) >> 8)) >> 8; }
 
+static uint8_t g_blend[CANVASES][H]; /* f<N>.blend, or zero: every line ALPHA */
+
+/* The mode canvas k's pixel i is mixed by (machine/video_blend.zig mixRow). */
+static unsigned mode_at(int k, int i) {
+    unsigned l = g_blend[k][i / W], x = (unsigned)(i % W);
+    unsigned in = (l & 8) || (x >= ZM_RASTER_BORDER_X && x < ZM_RASTER_BORDER_X + ZM_RASTER_VIS_WIDTH);
+    return (l & 4) && in ? l & 3 : 0;
+}
+
+static unsigned mix(unsigned mode, unsigned c, unsigned a, unsigned d) {
+    unsigned p = div255(c * a);
+    switch (mode) {
+    case 1: return d + p > 255 ? 255 : d + p;
+    case 2: return d > p ? d - p : 0;
+    case 3: return (d * (256u - a + p)) >> 8;
+    default: return p + ((d * (256u - a)) >> 8);
+    }
+}
+
 /* Every canvas in `mask`, bottom first, over the tube: RGBA in, RGB out. */
 static int compose(const uint8_t* canvases, unsigned mask, uint8_t* out) {
     for (int i = 0; i < PX; i++) {
@@ -40,7 +65,8 @@ static int compose(const uint8_t* canvases, unsigned mask, uint8_t* out) {
         for (int k = 0; k < CANVASES; k++) {
             if (!((mask >> k) & 1)) continue;
             const uint8_t* s = canvases + ((size_t)k * PX + (size_t)i) * 4;
-            for (int c = 0; c < 3; c++) d[c] = div255(s[c] * s[3]) + ((d[c] * (256u - s[3])) >> 8);
+            unsigned mode = mode_at(k, i);
+            for (int c = 0; c < 3; c++) d[c] = mix(mode, s[c], s[3], d[c]);
         }
         for (int c = 0; c < 3; c++) {
             if (d[c] > 255) return -1; /* cannot happen; a model error if it does */
@@ -91,6 +117,14 @@ static unsigned frame_canvases(const char* dir, const char* frame, uint8_t* canv
     for (int p = 0, at = 1; p < CANVASES; p++)
         if ((planes >> p) & 1) memcpy(canvases + (size_t)p * PX * 4, pfb + (size_t)at++ * PX * 4, (size_t)PX * 4);
     free(pfb);
+    snprintf(path, sizeof path, "%s/f%s.blend", dir, frame);
+    FILE* b = fopen(path, "rb");
+    memset(g_blend, 0, sizeof g_blend);
+    if (b && fread(g_blend, 1, sizeof g_blend, b) != sizeof g_blend) {
+        fprintf(stderr, "vmix: %s: short\n", path);
+        exit(1);
+    }
+    if (b) fclose(b);
     return planes ? planes : 1u;
 }
 

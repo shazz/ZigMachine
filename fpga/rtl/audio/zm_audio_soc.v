@@ -23,7 +23,8 @@ module zm_audio_soc #(
     parameter integer SR_MOD = 1000000,    // 44.1 kHz at 100 MHz
     parameter integer YM_INC = 1,
     parameter integer YM_MOD = 50,         // 2 MHz at 100 MHz
-    parameter integer QAW = 11
+    parameter integer QAW = 11,
+    parameter PIPE = 0                     // zm_audio_core's (PEREGRINE at 111.1 MHz: soc/zm_audio_soc.py)
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -55,7 +56,7 @@ module zm_audio_soc #(
         .core_addr(core_addr), .core_wdata(core_wdata), .now(now), .late(late), .overflow(overflow),
         .applied(applied), .clear(bus_wr && bus_addr == 3'd4));
 
-    zm_audio_core #(.SR_INC(SR_INC), .SR_MOD(SR_MOD), .YM_INC(YM_INC), .YM_MOD(YM_MOD)) u_core (
+    zm_audio_core #(.SR_INC(SR_INC), .SR_MOD(SR_MOD), .YM_INC(YM_INC), .YM_MOD(YM_MOD), .PIPE(PIPE)) u_core (
         .clk(clk), .rst(rst), .wr(core_wr), .addr(core_addr), .wdata(core_wdata), .rdata(), .ready(ready),
         .mem_req(mem_req), .mem_addr(mem_addr), .mem_ack(mem_ack), .mem_data(mem_data),
         .smp_valid(smp_valid), .smp_l(smp_l), .smp_r(smp_r), .status(status), .tick(tick), .mixing(mixing));

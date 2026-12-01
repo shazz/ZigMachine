@@ -20,13 +20,14 @@ from __future__ import annotations
 import os
 import argparse
 import time
+from typing import NamedTuple
 from pathlib import Path
 
 from litex.soc.cores.clock import S7PLL
 from litex.soc.integration.builder import Builder
 from migen import ClockDomain, Module
 
-from soc import boards, openxc7, zm_board_mem, zm_clock, zm_timing
+from soc import boards, openxc7, zm_board_mem, zm_clock, zm_timing, zm_vu
 from soc.zigmachine_soc import PIX_CLK, ZigMachineSoC
 from soc.zm_blit_soc import add_blitter
 from soc.zm_hp import CPU_BASE, hp_interface
@@ -112,7 +113,7 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
         getattr(args, "sound_core", None),
         getattr(args, "ziggy_reads", zm_board_mem.READS),
         getattr(args, "fresco_overlap", 0),
-        getattr(args, "chisel_poly", False),
+        BoardOpts(*(getattr(args, k, False) for k in BoardOpts._fields)),
     )
     if getattr(args, "astro", False):  # ASTROLABE's mailbox (SPIKE, docs/hardware/studies/ARM_FPU_COPROC.md)
         if args.no_glass:
@@ -140,6 +141,18 @@ def make_z7(args: argparse.Namespace) -> tuple[ZigMachineSoC, object]:
     return soc, platform
 
 
+class BoardOpts(NamedTuple):
+    """_board_soc's PEREGRINE options, in ONE argument: migen names hp0..hp3's signals from the local slots they
+    are stored in, and a slot past 15 is stored by another opcode, which renames every HP signal in KESTREL's
+    platform_z7.v (seen 29 Nov with two more parameters). A new option goes here, never in the signature."""
+
+    chisel_poly: bool = False  # CHISEL's POLY op
+    chisel_tri_pre: bool = False  # CHISEL's TRIANGLE step registered (zm_blit TRI_PRE)
+    audio_pipe: bool = False  # CHORUS's PIPE
+    fresco_blend: bool = False  # FRESCO's blend modes + true-colour key (HW 1.22.0, R85 7a)
+    vu1: bool = False  # VU1, the geometry core on HP2 beside CHISEL (soc/zm_vu.py, R85 phase C)
+
+
 def _board_soc(
     platform: object,
     sys_hz: int,
@@ -153,7 +166,7 @@ def _board_soc(
     sound_core: str | None = None,
     reads: str = zm_board_mem.READS,
     fresco_overlap: int = 0,
-    chisel_poly: bool = False,
+    opts: BoardOpts = BoardOpts(),
 ) -> ZigMachineSoC:
     """With the glass: the cart CPU's RAM and the video DMA in PS DDR over HP0/HP1, the CPU
     reset into it (soc/zm_board_mem.py), with `blit` the blitter on HP2 (soc/zm_blit_soc.py),
@@ -168,8 +181,8 @@ def _board_soc(
     # nothing under ZM_BOARD), and its PHY and FIFOs cost LUTs. Same CSRs, so the same map as the sim.
     soc = ZigMachineSoC(
         platform, sys_hz, "pipe", glass=True, video_hp=hp1, uart_name="stub",
-        rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=None if hp3 is None else {"hp": hp3, "sound": sound, "sound_core": Path(sound_core) if sound_core else None},
-        hp_probe=hp_probe, fresco_overlap=fresco_overlap,
+        rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=None if hp3 is None else {"hp": hp3, "sound": sound, "sound_core": Path(sound_core) if sound_core else None, "pipe": opts.audio_pipe},
+        hp_probe=hp_probe, fresco_overlap=fresco_overlap, fresco_blend=opts.fresco_blend,
         # LUT diet A/B (10 Nov): ZM_BUS_TIMEOUT=0 drops LiteX's 20-bit bus timeout (a hung slave then hangs
         # ZIGGY instead of erroring; the seal traps bad addresses first). TIMING_FABLE P1-5.
         bus_timeout=None if os.environ.get("ZM_BUS_TIMEOUT") == "0" else 1e6,
@@ -177,8 +190,15 @@ def _board_soc(
     # ZIGGY's stores posted (soc/zm_io_fence.py), 0 = blocking; refills bypass them (soc/zm_hp_bypass.py)
     zm_board_mem.add_cpu_memory(soc, hp0, posted, read_bypass=read_bypass, reads=reads)
     hp2 = hp_interface() if blit else None
-    if hp2 is not None:
-        add_blitter(soc, platform, hp2, poly=chisel_poly)
+    if opts.vu1 and hp2 is None:
+        raise SystemExit("zm_z7: --vu1 needs --blit (VU1 shares HP2 with CHISEL)")
+    if hp2 is not None and opts.vu1:  # R85 phase C: CHISEL and VU1 share HP2 (soc/zm_vu.py, zm_axi_share.py)
+        blit_axi = hp_interface()
+        add_blitter(soc, platform, blit_axi, poly=opts.chisel_poly, tri_pre=opts.chisel_tri_pre)
+        zm_vu.add_vu(soc, platform)
+        zm_vu.share_hp2(soc, blit_axi, hp2)
+    elif hp2 is not None:
+        add_blitter(soc, platform, hp2, poly=opts.chisel_poly, tri_pre=opts.chisel_tri_pre)
     # Every HP port through a register slice at the PS7 (zm_board_mem.hp_slice: its pins are untimed).
     hps = (hp0, hp1, hp2, hp3)
     # HP1's master (the video DMA) throttles RREADY; the others hold it high (hp_slice always_ready).
@@ -225,6 +245,16 @@ DIRECTIVES = {
         "vivado_synth_directive": "AreaOptimized_high",
         "vivado_opt_directive": "ExploreArea",
         "vivado_place_directive": "ExtraNetDelay_high",
+        "vivado_post_place_phys_opt_directive": "AggressiveExplore",
+        "vivado_route_directive": "AggressiveExplore",
+        "vivado_post_route_phys_opt_directive": "AggressiveExplore",
+    },
+    # perf: PEREGRINE's 7020 is ~37 % LUT, so nothing has to be squeezed: timing-driven synthesis and
+    # optimisation in place of fit's area ones, and the explore set's placer and router (R85, f64 at 111.1 MHz).
+    "perf": {
+        "vivado_synth_directive": "PerformanceOptimized",
+        "vivado_opt_directive": "Explore",
+        "vivado_place_directive": "ExtraTimingOpt",
         "vivado_post_place_phys_opt_directive": "AggressiveExplore",
         "vivado_route_directive": "AggressiveExplore",
         "vivado_post_route_phys_opt_directive": "AggressiveExplore",

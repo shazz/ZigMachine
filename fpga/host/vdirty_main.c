@@ -83,6 +83,13 @@ static void fold(int first) {
     }
 }
 
+/* The machine's mixer picture (HW 1.22.0: blend modes, machine/video_blend.zig = zm_video_mix.v BLEND) as the
+ * reference: for ALPHA planes it is fold()'s source-over exactly (test_rtl_video_blend.py, vmix = the machine). */
+static void take_mix(void) {
+    const uint32_t* m = (const uint32_t*)(g_env.memory.data + w2c_machine_hwMixPtr(&g_env.machine));
+    for (uint32_t i = 0; i < VD_LINES * W; i++) (&g_ref[0][0])[i] = m[i] & 0xFFFFFFu;
+}
+
 /* One frame; returns the rows of the board's picture that differ from the reference. */
 static uint32_t frame(long f, u32 planes, uint32_t* composited) {
     struct w2c_env* e = &g_env;
@@ -110,15 +117,17 @@ static uint32_t frame(long f, u32 planes, uint32_t* composited) {
         vd_unknown();
     if (timed) va_frame(*composited * 1000u * (uint32_t)(__builtin_popcount(on) + !on) + 2 * (vd.cmp_bytes - bytes0));
     int first = 1;
+    w2c_machine_hwMixBegin(&e->machine);
     for (u32 p = 0; p < planes; p++) {
         int en = (on >> p) & 1;
         if (handler && en != !!w2c_cart_isPlaneEnabled(&e->cart, p)) en = !en, vd_mask_moved();
         if (!en) continue;
         w2c_machine_hwRenderPlane(&e->machine, p);
-        fold(first);
+        w2c_machine_hwMixPlane(&e->machine, p);
         first = 0;
     }
-    if (first) fold(1);
+    if (first) fold(1); /* no plane: the cleared PFB over the tube */
+    else take_mix();
     uint32_t bad = 0;
     vdc_records(region(), on, g_rec);
     for (uint32_t y = 0; y < VD_LINES; y++) g_recskip += g_skip[y] && g_rec[y];

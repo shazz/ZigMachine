@@ -87,12 +87,14 @@ def make_soc(
     sound_tcm: int = 0,
     reads: str = zm_board_mem.READS,
     astro: bool = False,
+    audio_pipe: bool = False,
 ) -> ZigMachineSoC:
     platform = SimPlatform("SIM", [*SIM_IO, ("pix_clk", 0, Pins(1)), ("comp_clk", 0, Pins(1))])
     hp0, hp1, hp2, hp3 = hp_interface(), hp_interface(), hp_interface(), hp_interface()
     # the sound core and its tap (rtl/sim/zm_audio_tap.v); `sound`: its players on the sound CPU
     audio = {"hp": hp3, "tap": True, "break_": audio_break, "sound": sound}
     audio |= {"sound_core": sound_core, "sound_tcm": sound_tcm}  # the BARD BRAM study's variants
+    audio |= {"pipe": audio_pipe}  # CHORUS's PIPE = 1 (PEREGRINE at 111.1 MHz)
     soc = ZigMachineSoC(
         platform, SYS_CLK, "pipe", glass=True, video_hp=hp1, hdmi=False, uart_name="sim",
         rom_size=0, main_ram_size=0, cpu_reset_address=CPU_BASE, audio=audio,
@@ -134,12 +136,14 @@ def main() -> None:
     ap.add_argument("--ziggy-reads", choices=list(zm_board_mem.READ_MODES), default=zm_board_mem.READS,
                     help="ZIGGY's refill path (zm_board_mem.READ_MODES)")  # fmt: skip
     ap.add_argument("--astro", action="store_true", help="ASTROLABE's mailbox (soc/zm_astro.py, SPIKE), no ARM behind it")
+    ap.add_argument("--audio-pipe", action="store_true", help="CHORUS's PIPE = 1 (zm_audio_soc, PEREGRINE at 111.1 MHz)")
     a = ap.parse_args()
     out = a.out if a.out.is_absolute() else FPGA / a.out
     litex_compat.install()
     soc = make_soc(
         a.blit_break, a.audio_break, a.core.resolve(), a.posted, a.sound_cpu, a.hp_probe, not a.no_read_bypass,
         a.sound_core.resolve() if a.sound_core else None, a.sound_tcm, a.ziggy_reads, a.astro,
+        a.audio_pipe,
     )
     sim_config = SimConfig()
     for name, hz in (("sys_clk", SYS_CLK), ("pix_clk", PIX_CLK), ("comp_clk", COMP_CLK)):

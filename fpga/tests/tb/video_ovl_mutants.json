@@ -16,8 +16,8 @@
   {
     "id": "ovl_done_on_a_bubble",
     "file": "zm_video_mix.v",
-    "old": "(GATE != 0 ? m4 == PAIRS - 1 : !v3)",
-    "new": "!v3",
+    "old": "(GATE != 0 ? mw == PAIRS - 1 : !vw1)",
+    "new": "!vw1",
     "catch": "res_switch"
   },
   {

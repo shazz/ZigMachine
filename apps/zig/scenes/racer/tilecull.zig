@@ -28,7 +28,11 @@ pub fn ensure(t: *const trk.Track) void {
 /// Forget the table (a track was loaded: trackset.setTrack), so the next frame rebuilds it even in the same buffer.
 pub fn forget() void {
     key = .{ 0, 0, 0, 0 };
+    generation +%= 1;
 }
+
+/// Counts forget()s: a VU job carries the cart's (vujob.zig), and the VU's own copy of the table forgets when it moves.
+pub var generation: u32 = 0;
 
 fn sphereOf(t: *const trk.Track, tile: usize) Sphere {
     var lo = [3]i32{ std.math.maxInt(i32), std.math.maxInt(i32), std.math.maxInt(i32) };

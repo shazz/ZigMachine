@@ -20,13 +20,19 @@
 // when its border is open (`band_open` in a band, `hit` on a visible line),
 // is noise when the line flickered but missed, and is not written otherwise.
 //
+// KEY (PEREGRINE, HW 1.22.0, zm_video_comp.v BLEND; 0 = KESTREL, whose logic it leaves as it was): a true-colour
+// column whose 565 pixel equals `key` while `key_en` (both latched at `start`, like the fade) is written
+// transparent, RGBA 0 (machine/video_tc.zig line): the key is the pixel BEFORE the fade.
+//
 // `front` (for the mixer's GATE, zm_video_comp.v OVERLAP): the pairs below it are final. Columns
 // go to the raster in increasing order, so once a column at pair A leaves stage 3 no later one
 // writes a pair below A; `front` moves with `lb_addr`, so on the clock pair A is written the
 // pairs below it were written on earlier clocks. Before the first column: `dst0`'s pair.
 `default_nettype none
 
-module zm_video_paint (
+module zm_video_paint #(
+    parameter integer KEY = 0              // 1: the true-colour colour key (PEREGRINE)
+) (
     input  wire        clk,
     input  wire        rst,
     input  wire        start,
@@ -38,6 +44,8 @@ module zm_video_paint (
     input  wire        tc,             // a 565 line: byte index 2c, the half-word expanded, no palette
     input  wire [7:0]  fade,           // the plane's TC_FADE: coef [4:0], toward white [5]
     input  wire [23:0] ofs,            // its TC_OFS_B, _G, _R
+    input  wire        key_en,         // KEY: the plane's BLEND key bit
+    input  wire [15:0] key,            // KEY: TC_KEY
     input  wire [15:0] stride,
     input  wire [15:0] s0,
     input  wire        ov, band, band_open, hit, flick,
@@ -97,6 +105,20 @@ module zm_video_paint (
     reg  [9:0]  px3;
     reg  [31:0] pal3;
     assign pal_raddr = nz1 ? n1 : byte1;
+    wire        khit;                       // KEY: this stage-3 column is the key
+    generate
+        if (KEY != 0) begin : g_key
+            reg        ke;
+            reg [15:0] kv, h3;
+            always @(posedge clk) begin
+                if (start) {ke, kv} <= {key_en, key};
+                h3 <= h2;                   // with the fade's products: tc_px's pixel
+            end
+            assign khit = ke && h3 == kv;
+        end else begin : g_nokey
+            assign khit = 1'b0;
+        end
+    endgenerate
 
     always @(posedge clk) begin
         c <= c_n;
@@ -122,7 +144,7 @@ module zm_video_paint (
         lb_addr <= px3[9:1];
         if (start) front <= dst0[9:1];
         else if (v3) front <= px3[9:1];
-        lb_data <= tc ? tc_px : pal3;
+        lb_data <= tc ? (khit ? 32'd0 : tc_px) : pal3;
         done <= v3 && !v2;                  // the last column left stage 3
     end
 endmodule

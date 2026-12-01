@@ -60,6 +60,7 @@ memory.
 |---|---|---|---|
 | `0x00` | `RESOLUTION` | u8 | `0` = planes, `1` = truecolor (border-open state), `2` = medium, **1.17.0** `3` = desk (plane 0 alone at 640x480, see "Desk mode") |
 | `0x01` | `NB_PLANES` | u8 (ro) | `4` |
+| `0x02` | `BLEND` | u16 | **1.22.0** plane p's nibble (bits 4p..4p+3): bits 0..1 how its layer mixes over the planes below (`0` ALPHA, `1` ADD, `2` SUB, `3` MUL), bit 2 a true-colour plane's colour key, bit 3 ignored. Read per line. See "Blend modes" (capability `fresco_blend`) |
 | `0x04` | `BACKGROUND` | u32 | border/background RGBA (settable per scanline in the global HBL) |
 | `0x08` | `PLANE_ENABLE[4]` | u8×4 | informational in v1 (the host gates blits via `isPlaneEnabled`) |
 | `0x0C` | `TC_FADE[4]` | u8×4 | **1.16.0** plane p's true-colour fade: bits 0..4 coefficient (`0` none … `31` full), bit 5 `1` = toward white, bits 6..7 ignored. Other modes ignore it. See "True-colour fade" |
@@ -75,6 +76,7 @@ memory.
 | `0x44` | `FB_BASE[4]` | u32×4 | per-plane framebuffer screen base (byte offset into the region; the pan point) |
 | `0x54` | `FB_MODE[4]` | u8×4 | per-plane render mode: `0` normal · `1` fullscreen (always-open overscan) · `2` scroll · `3` medium · `4` overscan (trick-gated) · **1.15.0** `5` true colour (RGB565, 320×200) · `6` true colour full (RGB565, 400×280, borders open) |
 | `0x58` | `RES_FLICKER` | u16 | overscan-trick latch: the SDK bumps it on a `RES_MEDIUM`→`RES_PLANES` flicker so the machine can observe the (untrappable) poke once per scanline |
+| `0x5A` | `TC_KEY` | u16 | **1.22.0** the RGB565 value a keyed true-colour plane leaves transparent (one for every keyed plane). Read per line |
 | `0x5C` | `CART_HIGH` | u32 | the running cart's data+stack high-water, declared by the host at load time (`hwSetCartHigh`). Survives `hwInit`. `0` = undeclared. Backs the RAM instructions in §4c |
 | `0x60` | `ROM_HIGH` | u32 | the same for the ROM module's window (`hwSetRomHigh`). `0` = no ROM chip fitted |
 | `0x64` | `BEAM_COUNT` | u16 | **1.6.0** colour-0 writes queued for the current line (table at `OFF_BEAM_TABLE`); the machine zeroes it after the line |
@@ -145,8 +147,9 @@ it never reads), HSCROLL and the board's dirty lines all work.
   mode, no wrap) and an LBASE are **byte** offsets. **Bit 0 of a line's address is ignored**: an
   odd `FB_BASE`, LBASE, `HSCROLL` or stride shows the even pixel below (the STE's `$FF820D` has no
   bit 0 either). Line `r` reads `(base + (r - r0) * stride + HSCROLL) & ~1`.
-- No colour key: a true-colour plane covers everything under it where it draws. Put an 8-bit plane
-  with transparent entries over it for sprites or text.
+- No colour key before 1.22.0: a true-colour plane covers everything under it where it draws. Since
+  1.22.0 its pixels equal to `TC_KEY` are transparent when its `BLEND` key bit is set ("Blend modes");
+  otherwise put an 8-bit plane with transparent entries over it for sprites or text.
 - ZigOS: `const tc = fb.setTruecolorPlane(.window)` (or `.full`) returns a `zg.tc.Fb`
   (`row`, `put`, `put2` two pixels a 32-bit store, `fill`, `copyRect`); `zg.tc.rgb565(r, g, b)`;
   `zg.truecolorBuffer(.window)` a second buffer and `fb.showTruecolor(next)` to flip to it.
@@ -191,6 +194,57 @@ every channel value, coefficient and direction against the formula.
   is the worked example: a flash, a fade to black, one to white, four bytes a frame.
 - Cost on KESTREL: none per pixel for the CPU; FRESCO's painter takes one more clock a pass.
   The board's dirty-line planner counts a fade change as a change to every line of the plane.
+
+### Blend modes and the true-colour key — since 1.22.0
+
+Until 1.21.0 a plane's layer only alpha-blended over the planes below (source-over of its palette RGBA).
+Since 1.22.0 each plane picks how it mixes, the SNES colour maths and the PS1 semi-transparency in the
+compositor: two scrolled layers added, a light pool, a shadow subtracted, a lighting map multiplied over
+a textured plane, all with no pixel rewritten. It works for 8-bit planes (the palette's RGBA) and
+true-colour planes (alpha 255, or 0 where keyed). **Capability `fresco_blend`** (bit 10): the browser
+and the native host have it; a board only with a compositor built with it (PEREGRINE's
+`SocParams.fresco_blend`); without it every plane mixes ALPHA and nothing is keyed.
+
+A plane's **layer** is the PFB as its pass leaves it; the picture starts from the black tube and each
+enabled plane's layer is folded over it, plane 0 first. Per 8-bit channel, with `c` the layer's
+colour, `a` its alpha and `d` the picture under it, in integers:
+
+```
+P     = round(c * a / 255)              = (x + 128 + ((x + 128) >> 8)) >> 8,  x = c * a
+ALPHA d' = P + (d * (256 - a) >> 8)      source-over: the 1.21.0 picture, Chrome's canvases
+ADD   d' = min(255, d + P)
+SUB   d' = max(0, d - P)
+MUL   d' = d * (256 - a + P) >> 8        modulate: white (or a = 0) leaves d, opaque black gives 0
+```
+
+`a = 0` leaves the picture in every mode, so an 8-bit plane's transparent entries stay transparent.
+**The span**: a mode applies where its plane draws on the line: the 640x200 window of a window mode
+(normal, scroll, medium, true colour) on lines 40..239, the whole raster of a full one (fullscreen and
+stride-400 normal, overscan, medium overscan, true colour full); elsewhere the layer only holds what lies
+under it (BACKGROUND, a lower plane's borders) and is mixed ALPHA, as before. An overscan plane whose
+borders stay closed still has its border lines mixed by its mode: keep it ALPHA, or open them.
+
+**The key**: a true-colour plane with its key bit set writes its pixels equal to `TC_KEY` (the 565 value
+BEFORE the fade) as transparent, RGBA 0: lower planes show through, in every mode. One `TC_KEY` serves
+every keyed plane (the register block has no room for four).
+
+- **When they are read**: per line, after the line's handler (and copper record, which can write neither),
+  as `HSCROLL`: a handler can change a plane's mode or the key line by line.
+- **The browser**: stacked canvases only draw source-over, so when a mode is set (now, or on some line
+  since the cart was declared) the host shows the machine's own picture: `hwMixActive()`, then
+  `hwMixBegin()` after `hwClear()` and `hwMixPlane(i)` after each enabled `hwRenderPlane(i)`, the 800x280
+  RGBA picture at `hwMixPtr()` (machine/video_blend.zig; `hwMixLine(i, y)` is plane i's record of a line
+  for the recorders). For ALPHA planes it is the canvases' picture byte for byte (composite_hash.mjs's pins
+  did not move); `composite_hash.mjs` hashes it.
+- **ZigOS**: `fb.setBlendMode(.add)` (`zg.blend.Mode`: `.alpha .add .sub .mul`), `fb.setTruecolorKey(true)`,
+  `os.setTruecolorKeyColour(rgb565)`; `resetForScene` clears them. PLANES LAB's keys e t y j (a plane's
+  mode) and k (the key) are the worked example.
+- **FRESCO**: `fpga/rtl/video/zm_video_mix.v` BLEND (two more mixer stages: MUL's multiplier needs P) and
+  `zm_video_paint.v` KEY compute exactly this, behind `zm_video_comp.v`'s BLEND parameter (0 on KESTREL,
+  whose gateware does not move); `fpga/tests/test_rtl_video_blend.py` replays it against the machine.
+- **Cost on PEREGRINE**: none per pixel for the CPU, no extra comp clock a pass (the sweep is two clocks
+  longer at its end). The board's dirty-line planner counts a mode or key change as a change to every line
+  of the plane.
 
 ### Desk mode — since 1.17.0
 
@@ -300,6 +354,11 @@ hwVersion() u32          // 0x0001_1200 (1.18.0)
 hwDeskActive() u32       // 1.17.0: RESOLUTION is RES_DESK (the host shows the desk picture)
 hwRenderDesk(half) void  // 1.17.0: desk rows 240 half .. 240 half + 239 as 640x240 RGBA in the PFB
 hwDeskBars() u32         // 1.17.0 (9 Nov): the desk's bars, BACKGROUND as RGBA with alpha 255
+hwMixActive() u32        // 1.22.0: 1 = show the machine's mixer picture (a plane blends ADD / SUB / MUL, "Blend modes")
+hwMixBegin() void        // 1.22.0: the picture := the tube (after hwClear)
+hwMixPlane(p: u32) void  // 1.22.0: fold plane p's layer (the PFB after hwRenderPlane(p)) into it
+hwMixPtr() i32           // 1.22.0: the 800x280 RGBA picture
+hwMixLine(p, y) u32      // 1.22.0: plane p's record of line y: mode [1:0], drawn [2], full [3]
 hwDeskAvailable() u32    // 1.17.0: 1 where the desk mode exists (see "Desk mode")
 hwSetDeskAvailable(v) void // 1.17.0: the board's firmware declares its bitstream's capability
 hwAstro(desc, count) u32 // 1.18.0 SPIKE: ASTROLABE, count f64 coprocessor descriptors at desc (docs/hardware/studies/ARM_FPU_COPROC.md)

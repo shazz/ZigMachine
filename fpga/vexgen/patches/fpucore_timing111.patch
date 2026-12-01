@@ -1,0 +1,347 @@
+# ZigMachine patch on the pinned VexRiscv, applied by vexgen/gen.sh AFTER fpucore_round_pipe.patch (the glob's
+# order; its context is that patch's result): FpuParameter options for PEREGRINE's RV32D core at 111.1 MHz
+# (R85, docs/hardware/boards/PEREGRINE_F64.md "111.1 MHz"). Each defaults to false and its edits sit on existing
+# lines, so every core without it is the same netlist, byte for byte.
+#   addPipe: the adder's alignment shift count from two registered differences (no latency).
+#   mulPipe: the multiplier's exponent forms for both normalisation outcomes, registered a stage early (no latency).
+#   backPipe: the rounding's overflow/underflow compares for exp and exp + 1, registered a stage early (no latency).
+#   mergePipe: roundPipe's shift count per merge input, selected by the grant (no latency).
+#   singleFast: a single-precision fdiv/fsqrt stops the 53-bit iterative units at the f32 core's step counts.
+#   divDirect: roundPipe's register on the divider's and the square root's results left out (with mergePipe).
+diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
+--- a/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
++++ b/src/main/scala/vexriscv/ip/fpu/FpuCore.scala
+@@ -934,7 +934,7 @@
+       val mulC2 = UInt(p.internalMantissaSize*2+2 bits)
+     }
+     class Sum2Output extends MathWithExp{
+-      val mulC = UInt(p.internalMantissaSize*2+2 bits)
++      val mulC = UInt(p.internalMantissaSize*2+2 bits); val expP1 = p.mulPipe generate UInt(p.internalExponentSize+1 bits); val expM0, expM1 = p.mulPipe generate UInt(p.internalExponentSize bits); val uf0, uf1 = p.mulPipe generate Bool()
+     }
+ 
+     val sum1 = new Area {
+@@ -954,7 +954,7 @@
+       val isCommited = commitConsume(_.mul, input.source, input.fire)
+       val output = input.haltWhen(!isCommited).swapPayload(new Sum2Output())
+       output.payload.assignSomeByName(input.payload)
+-      output.mulC := sum
++      output.mulC := sum; if (p.mulPipe) { val e1 = input.exp + 1; val thr = muxDouble[UInt](input.format)(exponentOne + exponentOne - 1023 - 53) (exponentOne + exponentOne - 127 - 24); output.expP1 := e1; output.expM0 := (input.exp - exponentOne).resized; output.expM1 := ((if (p.zmBrk == "mul_exp1") input.exp else e1) - exponentOne).resized; output.uf0 := input.exp < thr; output.uf1 := e1 < thr }
+     }
+ 
+     val norm = new Area{
+@@ -962,20 +962,20 @@
+       val (mulHigh, mulLow) = input.mulC.splitAt(p.internalMantissaSize-1)
+       val scrap = mulLow =/= 0
+       val needShift = mulHigh.msb
+-      val exp = input.exp + U(needShift)
++      val exp = if (p.mulPipe) (needShift ? input.expP1 | input.exp) else input.exp + U(needShift)
+       val man = needShift ? mulHigh(1, p.internalMantissaSize+1 bits) | mulHigh(0, p.internalMantissaSize+1 bits)
+       scrap setWhen(needShift && mulHigh(0))
+       val forceZero = input.rs1.isZero || input.rs2.isZero
+       val underflowThreshold = muxDouble[UInt](input.format)(exponentOne + exponentOne - 1023 - 53) (exponentOne + exponentOne - 127 - 24)
+       val underflowExp = muxDouble[UInt](input.format)(exponentOne - 1023 - 54) (exponentOne - 127 - 25)
+-      val forceUnderflow = exp <  underflowThreshold
++      val forceUnderflow = if (p.mulPipe) (needShift ? input.uf1 | input.uf0) else exp <  underflowThreshold
+       val forceOverflow = input.rs1.isInfinity || input.rs2.isInfinity
+       val infinitynan = ((input.rs1.isInfinity || input.rs2.isInfinity) && (input.rs1.isZero || input.rs2.isZero))
+       val forceNan = input.rs1.isNan || input.rs2.isNan || infinitynan
+ 
+       val output = p.writeFloating()
+       output.sign := input.rs1.sign ^ input.rs2.sign
+-      output.exponent := (exp - exponentOne).resized
++      if (p.mulPipe) output.exponent := (needShift ? input.expM1 | input.expM0) else output.exponent := (exp - exponentOne).resized
+       output.mantissa := man.asUInt
+       output.setNormal
+       val NV = False
+@@ -1047,7 +1047,7 @@
+     val output = input.haltWhen(haltIt || !isCommited).swapPayload(new MergeInput())
+ 
+     val dividerShift = if(p.withDouble) 0 else 1
+-    val divider = FpuDiv(p.internalMantissaSize + dividerShift)
++    val divider = FpuDiv(p.internalMantissaSize + dividerShift, singleEarly(14)); if (p.singleFast) divider.io.early := input.format === FpuFormat.FLOAT
+     divider.io.input.a := input.rs1.mantissa << dividerShift
+     divider.io.input.b := input.rs2.mantissa << dividerShift
+     val dividerResult = divider.io.output.result >> dividerShift
+@@ -1061,8 +1061,8 @@
+     val needShift = !dividerResult.msb
+     val mantissa = needShift ? dividerResult(0, p.internalMantissaSize + 1 bits) |  dividerResult(1, p.internalMantissaSize + 1 bits)
+     val scrap = dividerScrap || !needShift && dividerResult(0)
+-    val exponentOffset = 1 << (p.internalExponentSize + 1)
+-    val exponent = input.rs1.exponent + U(exponentOffset | exponentOne) - input.rs2.exponent - U(needShift)
++    val exponentOffset = 1 << (p.internalExponentSize + 1); val pre = p.divDirect generate List(divPre(input.payload, 0), divPre(input.payload, 1))
++    val exponent = if (p.divDirect) (needShift ? pre(1)._1 | pre(0)._1) else input.rs1.exponent + U(exponentOffset | exponentOne) - input.rs2.exponent - U(needShift)
+ 
+     output.value.setNormal
+     output.value.sign := input.rs1.sign ^ input.rs2.sign
+@@ -1075,7 +1075,7 @@
+ 
+     val underflowThreshold = muxDouble[UInt](input.format)(exponentOne + exponentOffset - 1023 - 53) (exponentOne + exponentOffset - 127 - 24)
+     val underflowExp = muxDouble[UInt](input.format)(exponentOne + exponentOffset - 1023 - 54) (exponentOne + exponentOffset - 127 - 25)
+-    val forceUnderflow = exponent <  underflowThreshold
++    val forceUnderflow = if (p.divDirect) (needShift ? pre(1)._2 | pre(0)._2) else exponent <  underflowThreshold
+     val forceOverflow = input.rs1.isInfinity || input.rs2.isZero
+     val infinitynan = input.rs1.isZero && input.rs2.isZero || input.rs1.isInfinity && input.rs2.isInfinity
+     val forceNan = input.rs1.isNan || input.rs2.isNan || infinitynan
+@@ -1112,7 +1112,7 @@
+     val output = input.haltWhen(haltIt || !isCommited).swapPayload(new MergeInput())
+ 
+     val needShift = !input.rs1.exponent.lsb
+-    val sqrt = FpuSqrt(p.internalMantissaSize)
++    val sqrt = FpuSqrt(p.internalMantissaSize, singleEarly(25)); if (p.singleFast) sqrt.io.early := input.format === FpuFormat.FLOAT
+     sqrt.io.input.a := (needShift ? (U"1" @@ input.rs1.mantissa @@ U"0") | (U"01" @@ input.rs1.mantissa))
+ 
+     val cmdSent = RegInit(False) setWhen(sqrt.io.input.fire) clearWhen(!haltIt)
+@@ -1368,7 +1368,7 @@
+ 
+     class PreShifterOutput extends AddInput{
+       val absRs1Bigger = Bool()
+-      val rs1ExponentBigger = Bool()
++      val rs1ExponentBigger = Bool(); val exp21, exp12 = p.addPipe generate UInt(p.internalExponentSize + 1 bits)
+     }
+ 
+     val preShifter = new Area{
+@@ -1383,7 +1383,7 @@
+ 
+       output.payload.assignSomeByName(input.payload)
+       output.absRs1Bigger := absRs1Bigger
+-      output.rs1ExponentBigger := rs1ExponentBigger
++      output.rs1ExponentBigger := rs1ExponentBigger; if (p.addPipe) { output.exp21 := exp21; output.exp12 := (if (p.zmBrk == "add_exp12") exp21 else input.rs1.exponent -^ input.rs2.exponent) }
+     }
+ 
+     class ShifterOutput extends AddInput{
+@@ -1399,8 +1399,8 @@
+       val output = input.swapPayload(new ShifterOutput)
+       output.payload.assignSomeByName(input.payload)
+ 
+-      val exp21 = input.rs2.exponent -^ input.rs1.exponent
+-      val shiftBy = exp21.asSInt.abs//rs1ExponentBigger ? (0-exp21) | exp21
++      val exp21 = if (p.addPipe) input.exp21 else input.rs2.exponent -^ input.rs1.exponent
++      val shiftBy = if (p.addPipe) (exp21.msb ? input.exp12 | exp21) else exp21.asSInt.abs//rs1ExponentBigger ? (0-exp21) | exp21
+       val shiftOverflow = (shiftBy >= p.internalMantissaSize+1+addExtraBits)
+       val passThrough = shiftOverflow || (input.rs1.isZero) || (input.rs2.isZero)
+ 
+@@ -1446,7 +1446,7 @@
+     }
+ 
+     class OhOutput extends MathOutput{
+-      val shift = UInt(log2Up(p.internalMantissaSize+1+addExtraBits+1) bits)
++      val shift = UInt(log2Up(p.internalMantissaSize+1+addExtraBits+1) bits); val mantZero = p.addPipe generate Bool()
+     }
+ 
+     val oh = new Area {
+@@ -1460,7 +1460,7 @@
+ //      output.shiftOh := shiftOh
+ 
+       val shift = OHToUInt(shiftOh)
+-      output.shift := shift
++      output.shift := shift; if (p.addPipe) output.mantZero := (if (p.zmBrk == "add_zero") output.xyMantissa(0, 8 bits) === 0 else output.xyMantissa === 0)
+     }
+ 
+ 
+@@ -1481,10 +1481,10 @@
+       output.mantissa := (xyMantissa |<< shift)
+       output.exponent := xyExponent -^ shift + 1
+       output.forceInfinity := (input.rs1.isInfinity || input.rs2.isInfinity)
+-      output.forceZero := xyMantissa === 0 || (input.rs1.isZero && input.rs2.isZero)
++      output.forceZero := (if (p.addPipe) input.mantZero else xyMantissa === 0) || (input.rs1.isZero && input.rs2.isZero)
+       output.infinityNan :=  (input.rs1.isInfinity && input.rs2.isInfinity && (input.rs1.sign ^ input.rs2.sign))
+       output.forceNan := input.rs1.isNan || input.rs2.isNan || output.infinityNan
+-      output.xyMantissaZero := xyMantissa === 0
++      output.xyMantissaZero := (if (p.addPipe) input.mantZero else xyMantissa === 0)
+     }
+ 
+     val result = new Area {
+@@ -1524,18 +1524,18 @@
+   val merge = new Area {
+     val inputs = ArrayBuffer[Stream[MergeInput]]()
+     inputs += load.s1.output.stage()
+-    if(p.withSqrt) (inputs += (if (p.roundPipe) sqrt.output.stage() else sqrt.output))
+-    if(p.withDiv) (inputs += (if (p.roundPipe) div.output.stage() else div.output))
++    if(p.withSqrt) (inputs += (if (p.roundPipe && !p.divDirect) sqrt.output.stage() else sqrt.output))
++    if(p.withDiv) (inputs += (if (p.roundPipe && !p.divDirect) div.output.stage() else div.output))
+     if(p.withAdd) (inputs += add.result.output)
+     if(p.withMul) (inputs += mul.result.output)
+     if(p.withShortPipMisc) (inputs += shortPip.output.pipelined(m2s = true))
+-    val arbitrated = StreamArbiterFactory.lowerFirst.noLock.on(inputs).toFlow; val discardPre = p.roundPipe generate RegNext(roundDiscard(arbitrated.payload))
++    val arbitrated = StreamArbiterFactory.lowerFirst.noLock.on(inputs).toFlow; val discardPre = p.roundPipe generate RegNext(if (p.mergePipe) mergeDiscard(inputs) else roundDiscard(arbitrated.payload))
+   }
+ 
+   class RoundFront extends MergeInput{
+     val mantissaIncrement = Bool()
+     val roundAdjusted = Bits(2 bits)
+-    val exactMask = UInt(p.internalMantissaSize + 2 bits)
++    val exactMask = UInt(p.internalMantissaSize + 2 bits); val leUfs, gtOf, ltUf = p.backPipe generate Bits(2 bits)
+   }
+ 
+   val roundFront = new Area {
+@@ -1571,7 +1571,7 @@
+ 
+     output.mantissaIncrement := mantissaIncrement
+     output.roundAdjusted := roundAdjusted
+-    output.exactMask := exactMask
++    output.exactMask := exactMask; if (p.backPipe) backPre(input.value.exponent, input.format, output.leUfs, output.gtOf, output.ltUf)
+   }
+ 
+   val roundBack = new Area{
+@@ -1613,10 +1613,10 @@
+     if(p.withDouble) when(input.format === FpuFormat.FLOAT) { borringRound := (input.value.mantissa(30 downto 29) ## input.value.mantissa(28 downto 0).orR)}
+ 
+     val borringCase = input.value.exponent === ufSubnormalThreshold && borringRound.asUInt < threshold
+-    when(!math.special && (math.exponent <= ufSubnormalThreshold || borringCase) && roundAdjusted.asUInt =/= 0){
++    when(!math.special && (bk(math.exponent <= ufSubnormalThreshold, leUfs, math, input.value) || borringCase) && roundAdjusted.asUInt =/= 0){
+       uf := True
+     }
+-    when(!math.special && math.exponent > ofThreshold){
++    when(!math.special && bk(math.exponent > ofThreshold, gtOf, math, input.value)){
+       nx := True
+       of := True
+       val doMax = input.roundMode.mux(
+@@ -1635,7 +1635,7 @@
+     }
+ 
+ 
+-    when(!math.special && math.exponent < ufThreshold){
++    when(!math.special && bk(math.exponent < ufThreshold, ltUf, math, input.value)){
+       nx := True
+       uf := True
+       val doMin = input.roundMode.mux(
+@@ -1737,6 +1737,60 @@
+     }
+     discardCount
+   }
++
++  // ZigMachine (fpga/vexgen/patches/fpucore_timing111.patch) addPipe: the adder's alignment shift count from two
++  // differences registered by the pre-shifter (exp21 = rs2 - rs1 and exp12 = rs1 - rs2, both computed beside the
++  // magnitude compare that stage already makes): the shifter stage picks one by exp21's sign instead of
++  // subtracting and negating in front of its 56-bit barrel shift. |rs2 - rs1| is rs1 - rs2 when the difference
++  // is negative, so the count is the same number; no latency. Edits on existing lines, as roundPipe's.
++  // Also addPipe: "the sum is zero" (a 57-bit compare) registered by the stage that finds the leading one (oh),
++  // where norm compared again in front of the result's special flag and so of roundPipe's shift count.
++  // mulPipe: the multiplier's normalisation picks its exponent forms instead of computing them: the sum stage
++  // (sum2, beside its mantissa adder) registers what norm derives from the exponent for both outcomes of the
++  // one-bit normalisation shift (exp and exp + 1: the biased result, the underflow compare), and norm selects
++  // by the product's top bit. The same values, a mux where two carry chains stood in front of the merge and
++  // roundPipe's shift count; no latency.
++  // backPipe: roundBack's overflow and underflow compares on the rounded exponent, which is the input's
++  // exponent or that plus one (the mantissa increment's carry): roundFront registers the three compares
++  // for both (bit 0: exp, bit 1: exp + 1, at the exponent's width, as the adder wraps) and roundBack picks
++  // by the carry, read as the exponent's bit 0 having flipped. The compares leave the end of the 64-bit
++  // rounding adder; no latency.
++  def backPre(exp : UInt, format : FpuFormat.C, leUfs : Bits, gtOf : Bits, ltUf : Bits) : Unit = {
++    val e = List(exp, exp + 1)
++    leUfs := B(e.map(_ <= muxDouble[UInt](format)(exponentF64Subnormal)(exponentF32Subnormal)))
++    gtOf := B(e.map(_ > muxDouble[UInt](format)(exponentF64Infinity-1)(exponentF32Infinity-1)))
++    ltUf := B(e.map(_ < muxDouble[UInt](format)(exponentF64Subnormal-52+1)(exponentF32Subnormal-23+1)))
++  }
++  def bk(plain : => Bool, pre : Bits, rounded : FpuFloat, in : FpuFloat) : Bool =
++    if (p.backPipe) ((rounded.exponent(0) ^ in.exponent(0)) ? pre(if (p.zmBrk == "back_carry") 0 else 1) | pre(0)) else plain
++  // mergePipe (with roundPipe): the shift count computed for each of the merge's inputs and THEN selected by the
++  // arbiter's grant (an input's ready: the output is a Flow, always ready), instead of from the arbitrated value:
++  // the grant comes late, through every input's valid, and no longer runs through the mux in front of the exponent
++  // subtract. The granted input's value is the arbitrated value, so the count is the same; no latency.
++  def mergeDiscard(inputs : Seq[Stream[MergeInput]]) : UInt = {
++    val grants = if (p.zmBrk == "merge_grant") inputs.map(_.valid) else inputs.map(_.ready)
++    grants.zip(inputs).map{ case (g, i) => roundDiscard(i.payload).andMask(g) }.reduce(_ | _)
++  }
++  // singleFast (withDouble): a single-precision divide or square root stops its iterative unit where the
++  // f32-only core's unit ends (14 radix-4 steps, 25 square-root steps, of 28 and 54). A FLOAT operand's
++  // mantissa is zero below its 23 bits, so up to there the wide unit's state is the narrow unit's, step for
++  // step; the quotient/root is shifted to the wide result's place and the partial remainder, exact at that
++  // step, is the sticky bit the rounding needs. f32 fdiv/fsqrt get the f32 core's cycles back.
++  // divDirect (with mergePipe): roundPipe's register on the divider's and the square root's results is left
++  // out again (their cycle back): it was there for the shift count's subtract behind the merge's mux, which
++  // mergePipe computes per input. The divider's exponent and its underflow compare, for both outcomes of the
++  // one-bit normalisation, are registered while the unit iterates (divPre: the operands hold from the command
++  // to the result, 14 clocks or more, and the registers follow them by one), and the result selects.
++  def divPre(in : DivInput, ns : Int) : (UInt, Bool) = {
++    val offset = 1 << (p.internalExponentSize + 1)
++    val e = in.rs1.exponent + U(offset | exponentOne) - in.rs2.exponent - U(if (p.zmBrk == "div_pre") 1 - ns else ns)
++    (RegNext(e), RegNext(e < muxDouble[UInt](in.format)(exponentOne + offset - 1023 - 53) (exponentOne + offset - 127 - 24)))
++  }
++  def singleEarly(steps : Int) : Int = if (!p.singleFast) 0 else if (p.zmBrk == "single_early") steps - 2 else steps
++  // zmBrk: tests/test_f64.py's ZM_RTL_BREAK mutants (vexgen brk=add_exp12 | mul_exp1 | back_carry | merge_grant |
++  // single_early | div_pre | add_zero (the sum's zero flag from its low byte)): the wrong difference, exp for exp + 1, the carry ignored, every valid input's count
++  // ORed, the single-precision units stopped two steps short, the divider's two exponent forms swapped. "" in
++  // every real core.
+ }
+ 
+ 
+diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuDiv.scala b/src/main/scala/vexriscv/ip/fpu/FpuDiv.scala
+--- a/src/main/scala/vexriscv/ip/fpu/FpuDiv.scala
++++ b/src/main/scala/vexriscv/ip/fpu/FpuDiv.scala
+@@ -18,17 +18,17 @@
+   val remain = UInt(mantissaWidth+1 bits)
+ }
+ 
+-case class FpuDiv(val mantissaWidth : Int) extends Component {
++case class FpuDiv(val mantissaWidth : Int, earlyAt : Int = 0) extends Component {
+   assert(mantissaWidth % 2 == 0)
+   val io = new Bundle{
+     val input = slave Stream(FpuDivCmd(mantissaWidth))
+-    val output = master Stream(FpuDivRsp(mantissaWidth))
++    val output = master Stream(FpuDivRsp(mantissaWidth)); val early = (earlyAt != 0) generate in(Bool())
+   }
+ 
+   val iterations = (mantissaWidth+2+2)/2
+   val counter = Reg(UInt(log2Up(iterations) bits))
+-  val busy = RegInit(False) clearWhen(io.output.fire)
+-  val done = RegInit(False) setWhen(busy && counter === iterations-1) clearWhen(io.output.fire)
++  val busy = RegInit(False) clearWhen(io.output.fire); val isEarly = (earlyAt != 0) generate RegNextWhen(io.early, !busy)
++  val done = RegInit(False) setWhen(busy && (if (earlyAt != 0) counter === iterations-1 || isEarly && counter === earlyAt-1 else counter === iterations-1)) clearWhen(io.output.fire)
+ 
+   val shifter = Reg(UInt(mantissaWidth + 3 bits))
+   val result = Reg(UInt(mantissaWidth+1+2 bits))
+@@ -41,7 +41,7 @@
+   val sub3 = shifter -^ div3
+ 
+   io.output.valid := done
+-  io.output.result := (result << 0).resized
++  if (earlyAt != 0) io.output.result := (isEarly ? (result |<< 2*(iterations-earlyAt)) | result).resized else io.output.result := (result << 0).resized
+   io.output.remain := (shifter >> 2).resized
+   io.input.ready := !busy
+ 
+diff -ru a/src/main/scala/vexriscv/ip/fpu/FpuSqrt.scala b/src/main/scala/vexriscv/ip/fpu/FpuSqrt.scala
+--- a/src/main/scala/vexriscv/ip/fpu/FpuSqrt.scala
++++ b/src/main/scala/vexriscv/ip/fpu/FpuSqrt.scala
+@@ -16,16 +16,16 @@
+   val remain = UInt(mantissaWidth+5 bits)
+ }
+ 
+-case class FpuSqrt(val mantissaWidth : Int) extends Component {
++case class FpuSqrt(val mantissaWidth : Int, earlyAt : Int = 0) extends Component {
+   val io = new Bundle{
+     val input = slave Stream(FpuSqrtCmd(mantissaWidth))
+-    val output = master Stream(FpuSqrtRsp(mantissaWidth))
++    val output = master Stream(FpuSqrtRsp(mantissaWidth)); val early = (earlyAt != 0) generate in(Bool())
+   }
+ 
+   val iterations = mantissaWidth+2
+   val counter = Reg(UInt(log2Up(iterations ) bits))
+-  val busy = RegInit(False) clearWhen(io.output.fire)
+-  val done = RegInit(False) setWhen(busy && counter === iterations-1) clearWhen(io.output.fire)
++  val busy = RegInit(False) clearWhen(io.output.fire); val isEarly = (earlyAt != 0) generate RegNextWhen(io.early, !busy)
++  val done = RegInit(False) setWhen(busy && (if (earlyAt != 0) counter === iterations-1 || isEarly && counter === earlyAt-1 else counter === iterations-1)) clearWhen(io.output.fire)
+ 
+   val a = Reg(UInt(mantissaWidth+5 bits))
+   val x = Reg(UInt(mantissaWidth bits))
+@@ -34,7 +34,7 @@
+ 
+ 
+   io.output.valid := done
+-  io.output.result := (q << 0).resized
++  if (earlyAt != 0) io.output.result := (isEarly ? (q |<< (iterations-earlyAt)) | q).resized else io.output.result := (q << 0).resized
+   io.output.remain := a
+   io.input.ready := !busy
+ 
+diff -ru a/src/main/scala/vexriscv/ip/fpu/Interface.scala b/src/main/scala/vexriscv/ip/fpu/Interface.scala
+--- a/src/main/scala/vexriscv/ip/fpu/Interface.scala
++++ b/src/main/scala/vexriscv/ip/fpu/Interface.scala
+@@ -126,7 +126,7 @@
+                          withDivSqrt : Boolean = false,
+                          withDiv : Boolean = true,
+                          withSqrt : Boolean = true,
+-                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false){
++                         withShortPipMisc : Boolean = true, roundPipe : Boolean = false, addPipe : Boolean = false, mulPipe : Boolean = false, backPipe : Boolean = false, mergePipe : Boolean = false, singleFast : Boolean = false, divDirect : Boolean = false, zmBrk : String = ""){
+ 
+   val internalMantissaSize = if(withDouble) 52 else 23
+   val storeLoadType = HardType(Bits(if(withDouble) 64 bits else 32 bits))

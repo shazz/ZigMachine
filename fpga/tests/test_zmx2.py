@@ -44,10 +44,13 @@ C_MUTANTS = [  # (id, text in zmx_twin.h, broken text)
 ZIG_MUTANTS = [("max8u_is_min", "@max(lane(a, i), lane(b, i))", "@min(lane(a, i), lane(b, i))")]
 
 
-def _elf(inc: Path, tag: str) -> Path:
+def _elf(inc: Path, tag: str, core: str = "") -> Path:
+    """core: a Zmx23 netlist (v2 + ZM-X v3) has funct7 12..15, so the 'next free' encodings move."""
     BUILD.mkdir(parents=True, exist_ok=True)
-    elf = BUILD / f"zmx2_{tag}.elf"
+    v3 = "Zmx23" in core
+    elf = BUILD / f"zmx2_{tag}{'_v3core' if v3 else ''}.elf"
     cmd = ["riscv64-unknown-elf-gcc", "-march=rv32im_zicsr", "-mabi=ilp32", "-O2", "-nostdlib", "-ffreestanding"]
+    cmd += ["-DZMX3_CORE"] if v3 else []
     cmd += [f"-I{inc}", "-T", str(FPGA / "tests/dcache/link.ld"), "start.S", "zmx2.c", "-lgcc", "-o", str(elf)]
     subprocess.run(cmd, cwd=SRC, check=True, capture_output=True)
     return elf
@@ -70,14 +73,14 @@ def _core(name: str) -> Path:
 
 @pytest.mark.parametrize("name", CORES or ["(no Zmx2 netlist)"])
 def test_every_v2_op_and_chain_on_the_core_matches_the_c_twin(name: str) -> None:
-    code, rep, out = _run(_core(name), _elf(FPGA / "cycles", "real"))
+    code, rep, out = _run(_core(name), _elf(FPGA / "cycles", "real", name))
     assert code == 0, f"exit {code}: mismatches {rep[N_OPS]}, first (op, a, b, core, twin) {rep[N_OPS + 2 :]}\n{out}"
     assert rep[N_OPS] == 0 and rep[N_OPS + 1] == 6, out
 
 
 @pytest.mark.parametrize("name", CORES or ["(no Zmx2 netlist)"])
 def test_the_core_matches_the_zig_spec(name: str) -> None:
-    _, rep, out = _run(_core(name), _elf(FPGA / "cycles", "real"))
+    _, rep, out = _run(_core(name), _elf(FPGA / "cycles", "real", name))
     assert rep[:N_OPS] == _spec_hashes(ZMX_ZIG, "real"), out
 
 
@@ -100,7 +103,7 @@ def test_a_broken_c_twin_is_caught(mut: str, old: str, new: str) -> None:
     text = (FPGA / "cycles/zmx_twin.h").read_text()
     assert text.count(old) == 1, f"{mut}: the text to break is not unique"
     (work / "zmx_twin.h").write_text(text.replace(old, new))
-    code, _, out = _run(_core(CORES[0]), _elf(work, mut))
+    code, _, out = _run(_core(CORES[0]), _elf(work, mut, CORES[0]))
     assert code == 1, f"{mut} went unnoticed\n{out}"
 
 
@@ -114,7 +117,8 @@ def test_a_broken_zig_spec_is_caught(mut: str, old: str, new: str) -> None:
     text = ZMX_ZIG.read_text()
     assert text.count(old) == 1, f"{mut}: the text to break is not unique"
     (work / "zmx.zig").write_text(text.replace(old, new))
-    _, rep, _ = _run(_core(CORES[0]), _elf(FPGA / "cycles", "real"))
+    (work / "zmx3.zig").write_text((ZMX_ZIG.parent / "zmx3.zig").read_text())  # zmx.zig re-exports v3 from it
+    _, rep, _ = _run(_core(CORES[0]), _elf(FPGA / "cycles", "real", CORES[0]))
     assert rep[:N_OPS] != _spec_hashes(work / "zmx.zig", f"zig_{mut}"), f"{mut} went unnoticed"
 
 

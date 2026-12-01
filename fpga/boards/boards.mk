@@ -14,6 +14,9 @@ BOARD_XDC := $(BOARD_DIR)/board.xdc
 # (vexgen `zmx2`): then the board's cart images turn their imports into instructions (cycles/split.mk
 # ZM_ZMX2). KESTREL's core has none, so its images call the ROM's twins as before.
 BOARD_ZMX2 := $(if $(findstring Zmx2,$(BOARD_CPU_CORE)),1)
+# ZM-X v3 (RGB565: add565s/sub565s/avg565/scale565) the same way: a core named ...Zmx23E carries v2 AND
+# v3 (vexgen `zmx3` implies `zmx2`), so both findstrings hold.
+BOARD_ZMX3 := $(if $(findstring Zmx23,$(BOARD_CPU_CORE)),1)
 # What the board's builds write: the SoC (soc_z7) and the release bitstream (release/).
 BOARD_BUILD := build/$(BOARD)
 SOC_OUT     := $(BOARD_BUILD)/soc_z7

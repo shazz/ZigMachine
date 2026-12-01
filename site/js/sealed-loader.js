@@ -750,6 +750,8 @@ function start() {
     // which never grows (initial == max), so the view + ImageDatas are built ONCE.
     const pfbPtr = machine.hwPhysicalPtr();
     const fbView = new Uint8Array(memory.buffer, pfbPtr, fb_len);
+    // HW 1.22.0: the machine's own mixer picture, shown instead of the canvas stack when a plane blends.
+    const mixView = machine.hwMixPtr ? new Uint8Array(memory.buffer, machine.hwMixPtr(), fb_len) : null;
 
     const contexts = [];
     const imageDatas = [];
@@ -888,10 +890,19 @@ function start() {
 
         if (desk.show()) return; // the desk mode (HW 1.17.0): plane 0 at 640x480, no planes
         let anyPlane = false;
+        // Blend modes (HW 1.22.0): stacked canvases only draw source-over, so when a plane asks for ADD /
+        // SUB / MUL the machine folds each plane's PFB into its own picture (machine/video_blend.zig,
+        // FRESCO's maths) and canvas 0 shows that alone.
+        const mixing = mixView !== null && machine.hwMixActive() !== 0;
+        if (mixing) machine.hwMixBegin();
         for (let i = 0; i < nb_planes; i++) {
             if (demo.isPlaneEnabled(i)) {
                 anyPlane = true;
                 machine.hwRenderPlane(i);       // sealed: composite LFB[i] -> PFB
+                if (mixing) {
+                    machine.hwMixPlane(i);
+                    continue;
+                }
                 imageDatas[i].data.set(fbView); // single copy PFB -> plane i's canvas
                 contexts[i].putImageData(imageDatas[i], 0, 0);
                 planeDirty[i] = true;
@@ -903,6 +914,15 @@ function start() {
         // No plane enabled: an ST with empty bitplanes still shows colour 0, so
         // the PFB as hwClear() left it (background, borders, BEAM writes) is the
         // picture. A zero-bitplane screen (dhs_0pxl0reg) is nothing but this.
+        if (mixing && anyPlane) {
+            for (let i = 1; i < nb_planes; i++) if (planeDirty[i]) {
+                contexts[i].clearRect(0, 0, fb_width, fb_height);
+                planeDirty[i] = false;
+            }
+            imageDatas[0].data.set(mixView);
+            contexts[0].putImageData(imageDatas[0], 0, 0);
+            planeDirty[0] = true;
+        }
         if (!anyPlane) {
             imageDatas[0].data.set(fbView);
             contexts[0].putImageData(imageDatas[0], 0, 0);

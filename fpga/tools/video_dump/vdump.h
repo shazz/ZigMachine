@@ -41,6 +41,12 @@ void vd_pass_end(wasm_rt_memory_t* m);
 void vd_dump_pfb(wasm_rt_memory_t* m);
 void vd_dump_mem(wasm_rt_memory_t* m);
 
+/* After plane p's pass: its line records (machine hwMixLine, HW 1.22.0: mode [1:0], drawn [2],
+ * full [3]) for f<N>.blend, which vmix composes with. */
+void vd_blend(uint32_t plane, const uint8_t* lines);
+/* The machine's own picture (hwMixPtr, 800x280 RGBA) after every plane's hwMixPlane: f<N>.mpic. */
+void vd_dump_pic(wasm_rt_memory_t* m, uint32_t ptr);
+
 /* Called around every hblDispatch while recording. */
 void vd_hbl(wasm_rt_memory_t* m, int kind, uint32_t line);
 

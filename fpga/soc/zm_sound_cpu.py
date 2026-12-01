@@ -100,12 +100,13 @@ class SoundCPU(LiteXModule):
 
 
 def add_sound(soc: SoC, platform: Platform, hp: axi.AXIInterface, tap: bool = False, break_: str = "",
-              core: Path = SOUND_CORE, tcm: int = 0) -> None:  # fmt: skip
+              core: Path = SOUND_CORE, tcm: int = 0, pipe: bool = False) -> None:  # fmt: skip
     """The audio core with its players on the sound CPU, both on `hp` (HP3); SOUND_WINDOW on the bus.
     `core` / `tcm`: another sound core netlist and its scratchpad's bytes (hp_sim --sound-core/--sound-tcm)."""
     enable = soc.glass.cpu_run if hasattr(soc, "glass") else None
     pcm = _wb()
-    soc.zm_audio = ZMAudio(platform, int(soc.sys_clk_freq), None, enable=enable, tap=tap, break_=break_, pcm_bus=pcm)
+    audio = {"enable": enable, "tap": tap, "break_": break_, "pcm_bus": pcm, "pipe": pipe}  # pipe: zm_audio_soc PIPE
+    soc.zm_audio = ZMAudio(platform, int(soc.sys_clk_freq), None, **audio)
     soc.zm_snd = SoundCPU(platform, hp, soc.zm_audio.bus, pcm, enable, core, tcm)
     region = SoCRegion(origin=SOUND_WINDOW, size=SOUND_WINDOW_BYTES, cached=False)
     soc.bus.add_slave("zm_snd", soc.zm_snd.cart, region)

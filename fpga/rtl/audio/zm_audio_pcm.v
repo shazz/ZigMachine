@@ -14,9 +14,14 @@
 // Register writes (`we`, channel `wch`, field `wf`, see zm_audio_core) land
 // between samples; a write to a channel's POS or CTRL while that channel is
 // being mixed wins over the mix's own update (it happened after the sample).
+// PIPE = 1 (PEREGRINE's 111.1 MHz sys clock): the product is registered, so each multiply's result is
+// taken a state later (M2..M5) and a channel costs one more clock; the sums are the same. Its operands
+// hold through the state that multiplies them: vol_q/ml_q/mr_q and s since FETCH, gl since M2, gr since M3.
 `default_nettype none
 
-module zm_audio_pcm (
+module zm_audio_pcm #(
+    parameter PIPE = 0
+) (
     input  wire               clk,
     input  wire               rst,
     input  wire               we,
@@ -42,7 +47,7 @@ module zm_audio_pcm (
     reg [3:0]  active = 4'd0;
 
     localparam [3:0] IDLE = 4'd0, CHK = 4'd1, WRAP = 4'd2, FETCH = 4'd3, M1 = 4'd4, M2 = 4'd5, M3 = 4'd6,
-                     M4 = 4'd7, NEXT = 4'd8;
+                     M4 = 4'd7, NEXT = 4'd8, M5 = 4'd9;
     reg [3:0]  st = IDLE;
     reg [1:0]  c = 2'd0;
     reg [39:0] p = 40'd0;
@@ -68,6 +73,9 @@ module zm_audio_pcm (
     wire signed [17:0] my = (st == M1) ? {{7{ml_q[10]}}, ml_q} : (st == M2) ? {{7{mr_q[10]}}, mr_q}
                           : (st == M3) ? gl : gr;
     wire signed [35:0] prod = mx * my;
+    reg  signed [35:0] prod_q = 36'sd0;      // PIPE: the product of the state before
+    always @(posedge clk) prod_q <= prod;
+    wire signed [35:0] pr = PIPE ? prod_q : prod;
 
     wire        looping = ll[c] > 24'd1;
     wire [24:0] ls_ll = {1'b0, ls[c]} + {1'b0, ll[c]};
@@ -139,10 +147,15 @@ module zm_audio_pcm (
                     else if (!looping && p >= {len[c], 16'd0}) st <= NEXT;   // mix_stop clears active
                     else {overrun, mem_req, mem_addr, st} <= {iter == 8'd255, 1'b1, base[c] + {8'd0, p[39:16]}, FETCH};
                 FETCH: if (mem_ack) {mem_req, s, st} <= {1'b0, mem_data, M1};
-                M1: {gl, st} <= {prod[17:0], M2};
-                M2: {gr, st} <= {prod[17:0], M3};
-                M3: {acc_l, st} <= {acc_l + prod[27:0], M4};
-                M4: {acc_r, st} <= {acc_r + prod[27:0], NEXT};   // mix_wb: pos += STEP
+                M1: begin st <= M2; if (!PIPE) gl <= pr[17:0]; end
+                M2: begin st <= M3; if (PIPE) gl <= pr[17:0]; else gr <= pr[17:0]; end
+                M3: begin st <= M4; if (PIPE) gr <= pr[17:0]; else acc_l <= acc_l + pr[27:0]; end
+                M4: begin                                        // mix_wb: pos += STEP
+                    st <= PIPE ? M5 : NEXT;
+                    if (PIPE) acc_l <= acc_l + pr[27:0]; else acc_r <= acc_r + pr[27:0];
+                end
+                M5: if (PIPE) {acc_r, st} <= {acc_r + pr[27:0], NEXT};
+                    else st <= IDLE;                             // PIPE = 0: state 9 is the default arm's, as before
                 NEXT: {c, st, done} <= (c == 2'd3) ? {2'd0, IDLE, 1'b1} : {c + 2'd1, CHK, 1'b0};
                 default: st <= IDLE;
             endcase

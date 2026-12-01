@@ -136,6 +136,7 @@ NATIVE_TESTS="
     libs/zig/disk.zig
     libs/zig/zmx_test.zig
     libs/zig/zmx2_test.zig
+    libs/zig/zmx3_test.zig
     libs/zig/players/sndh.zig
     libs/zig/players/mfp_test.zig
     libs/zig/players/digi_test.zig
@@ -228,6 +229,7 @@ NATIVE_TESTS="
     machine/copper_lbase_test.zig
     machine/video_tc_test.zig
     machine/video_tc_fade_test.zig
+    machine/video_blend_test.zig
     machine/video_desk_test.zig
     libs/zig/vram_pool.zig
     apps/zig/scenes/desk_test/picture.zig
@@ -489,6 +491,9 @@ gate net node apps/harness/net_check.mjs --break noecho   # ...and a peer that s
 gate net node apps/harness/net_check.mjs --break writeback   # ...and a card that never writes the state back is caught
 gate net node apps/harness/net_check.mjs --break blocking   # ...and a connect that pretends to be done is caught
 gate net zig test --dep hardware -Mroot=libs/zig/net.zig -Mhardware=machine/sdk/hardware.zig   # zg.net: the Req a Socket fills, Err -> error
+gate blend_lib zig test --dep hardware -Mroot=libs/zig/blend.zig -Mhardware=machine/sdk/hardware.zig   # zg.blend (HW 1.22.0): a plane's mode and key bits move only its own nibble of REG_BLEND
+gate blend node apps/harness/blend_check.mjs   # HW 1.22.0 blend modes in the browser's machine: the mixer picture clear of every module of the shared memory, a synthetic frame (a window plane + a full plane, every mode, every alpha) = the formula with its span, hwMixActive sticky until a new cart
+gate blend_break node apps/harness/blend_check.mjs --break   # ...and a reference that forgets the span is caught
 gate notepad node apps/harness/desk_rez_check.mjs   # the desktop's mode across a program load (docs/os/GEM_DESK_MODE.md §5; Matt on the board 9 Nov: Notepad opened in medium over the desk): a fresh ROM told the mode (deskSetScreenMode, as the board's firmware does) opens Notepad in low / medium / the desk, told nothing in medium (Getrez 0xFF); the shell back from a program comes up in the mode it launched it in, a boot in DESKTOP.INF's; a mode past the desk is ignored; the page's launch remembers the return mode
 gate notepad node apps/harness/desk_rez_check.mjs --break carry   # ...and a firmware that never hands the mode over (the board before the fix) is caught
 gate mp3_player node apps/harness/mp3_player_check.mjs --break byte   # ...and one fed byte changed fails both the bytes and the audio check
@@ -659,6 +664,9 @@ gate racer node apps/harness/racer_headless.mjs --break clip   # ...and polygons
 gate racer node apps/harness/racer_headless.mjs --break pin   # ...and one view pixel off a pin is caught
 gate racer node apps/harness/racer_poly.mjs   # RACER through CHISEL POLY (HW 1.21.0, caps bit 8; R85 phase B): key P (Shift+P; was /, which AZERTY never sent) fills the kept polygons as POLY records (the machine's blitter_poly.zig = the cart's poly.zig walk): oval and city at the 8 poses = the CPU fill byte for byte and racer_headless.mjs's pins, the frame's last op is POLY; key P before a track switch still serves; a race frame with the pack in view (hiding the cars changes it) = the CPU fill; the CSV reports the path; capabilities off: key P falls back to AFFINE, the view unchanged
 gate racer node apps/harness/racer_poly.mjs --break   # ...and records that lose a vertex (polysink.break_short) are caught
+gate racer node apps/harness/racer_vu.mjs   # RACER through the VU1 path (R85 phase C, key F8): the frame's geometry is a job (scenes/racer/vujob.zig) drawn a frame late, served by the cart where no VU is (the source the VU runs): oval and city at the 8 poses = the CPU path byte for byte and the pins; a paused race frame with the pack (shadows + smoke as the job's breaks) = the CPU path, its records through POLY and, capabilities off (KESTREL's path), through the CPU emitter; the oval's poses with no POLY: the same picture
+gate racer node apps/harness/racer_vu.mjs --break breaks   # ...and a list drawn without its break records (no shadow, no smoke) is caught
+gate racer tools/racer/vu_program.sh --check   # the racer's VU1 program on its disk (RACERVU.ZVU: apps/zig/racer_vu_serve.zig built for the VU with Zig alone) is what this tree builds
 gate racer node apps/harness/racer_drive.mjs "$SHOTS/racer"   # RACER M2 driving: lap v1 (the Lua reference's lap as buttons): the physics line every 60 frames = the reference's state at that tick bit for bit (position, angle, track u, wall hits, slide count), the view CRC list the same twice, on the CPU and AFFINE fills and pinned; the car drawn in the far and near POVs and not in the cockpit's; tyre smoke while it slides (R82 bug pass: every changed pixel lighter in its own ramp, against the lap with the smoke hidden); the arrows and the joystick fire drive and steer it, r puts it back, every frame's view differs (60 Hz pose interpolation)
 gate racer node apps/harness/racer_drive.mjs --break slip   # ...and the slip threshold moved (car.break_slip) is caught by the slide count
 gate racer node apps/harness/racer_drive.mjs --break pin   # ...and one lap CRC off its pin is caught

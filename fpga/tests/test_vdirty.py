@@ -113,6 +113,24 @@ def test_a_truecolor_fade_moves_lines_whose_bytes_do_not() -> None:
     assert skipped > 0  # the cycle's plain frames
 
 
+# PLANES LAB, four planes (key 4), its plane 1's blend mode cycled every 20 frames (key t): the planes are
+# rebuilt with the same bytes, only REG_BLEND moves (HW 1.22.0).
+BLEND_VIEW = ("2:key:52", *(f"{f}:key:116" for f in range(20, 300, 20)))
+
+
+def test_a_blend_mode_change_moves_lines_whose_bytes_do_not() -> None:
+    """The plane geometry (vdrow.h pcfg.blend) carries the BLEND nibble: no line a mode change moves is
+    skipped against the machine's own mixer picture, and the static frames between changes skip again."""
+    lines, skipped, moved, bad, *_ = proof_n("planes_lab", "300", calls=BLEND_VIEW)
+    assert bad == 0 and moved == 0
+    assert skipped > 0
+
+
+@pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")
+def test_a_forgotten_blend_mode_is_caught() -> None:
+    assert proof_n("planes_lab", "300", "BLEND", calls=BLEND_VIEW)[3] > 0
+
+
 @pytest.mark.skipif(os.environ.get("ZM_RTL_BREAK") != "1", reason="set ZM_RTL_BREAK=1 to run the break tests")
 def test_a_forgotten_fade_is_caught() -> None:
     assert proof_n("tc_test", "300", "FADE", calls=TC_FADE_VIEW)[3] > 0

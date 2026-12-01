@@ -35,6 +35,7 @@ pub var break_hbl = false; // planes_lab_check.mjs --break raster: the handler r
 
 pub fn build(os: *ZigOS, c: cfg.Config, out: *[cfg.NB_PLANES]Plane) void {
     os.resetForScene();
+    os.setTruecolorKeyColour(cfg.TC_KEY);
     for (out, 0..) |*pl, p| {
         pl.* = .{ .kind = c.kinds[p], .on = c.enabled(p), .hud = c.top() == p and c.hud };
         if (!pl.on) continue;
@@ -46,6 +47,8 @@ pub fn build(os: *ZigOS, c: cfg.Config, out: *[cfg.NB_PLANES]Plane) void {
             .tc_full => pl.tc = fb.setTruecolorPlane(.full),
         }
         if (!pl.kind.truecolor()) palette(fb, p);
+        fb.setBlendMode(@enumFromInt(@intFromEnum(c.blend[p]))); // HW 1.22.0 (reset: ALPHA, no key)
+        if (pl.kind.truecolor()) fb.setTruecolorKey(c.key);
         flick[p] = pl.kind == .overscan;
         if (c.rasterPlane() == p) installRaster(fb, c.raster) else if (flick[p]) {
             zg.copper.install(fb, &.{0}, &ctab[p], .{ .flicker = true });

@@ -131,6 +131,7 @@ def test_a_broken_zig_spec_is_caught(mut: str, old: str, new: str) -> None:
     text = ZMX_ZIG.read_text()
     assert text.count(old) == 1, f"{mut}: the text to break is not unique"
     (work / "zmx.zig").write_text(text.replace(old, new))
+    (work / "zmx3.zig").write_text((ZMX_ZIG.parent / "zmx3.zig").read_text())  # zmx.zig re-exports v3 from it
     _, rep, _ = _run(_tb("I16w2D16w2SealFpuZmx", CORES["I16w2D16w2SealFpuZmx"]), _elf(FPGA / "cycles", "real"))
     assert rep[:N_OPS] != _spec_hashes(work / "zmx.zig", f"zig_{mut}"), f"{mut} went unnoticed"
 

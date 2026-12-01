@@ -39,7 +39,7 @@ export fn hwDeskBars() u32 {
 // board the firmware declares its bitstream's capability bit at boot (fpga/cycles/bmain.c), so a
 // cart asks before it switches. A hardware property: hwInit() leaves it alone.
 var desk_available: u32 = 1;
-var caps_word: u32 = caps.ALL;
+var caps_word: u32 = caps.EMULATED; // every unit the machine emulates: not VU1 (machine/sdk/caps.zig)
 export fn hwDeskAvailable() u32 {
     return desk_available & @intFromBool(caps.has(caps_word, .desk));
 }
@@ -47,13 +47,34 @@ export fn hwSetDeskAvailable(available: u32) void {
     desk_available = @intFromBool(available != 0);
 }
 // The capability word (HW 1.19.0, machine/sdk/caps.zig): the optional units this machine has. The browser and the
-// native host leave every bit set; the board's firmware declares its bitstream's, and a "capabilities off" run
+// native host leave every emulated bit set (caps.EMULATED: all but vu1); the board's firmware declares its bitstream's, and a "capabilities off" run
 // sets 0. DESK is hwDeskAvailable's (both read the same two inputs), so the two never disagree.
 export fn hwCaps() u32 {
     return caps_word & ~(caps.bit(.desk) * (1 - desk_available));
 }
 export fn hwSetCaps(word: u32) void {
     caps_word = word & caps.ALL;
+}
+// The machine's mixer (HW 1.22.0, video_blend.zig): when hwMixActive() says a plane blends (ADD / SUB / MUL,
+// now or since the cart was declared), the host shows the machine's picture instead of stacking a canvas a
+// plane: hwMixBegin() after hwClear, hwMixPlane(i) after each hwRenderPlane(i) of an enabled plane, then the
+// 800x280 RGBA picture at hwMixPtr(). hwMixLine(i, y) is plane i's line record (video_blend.Line: mode [1:0],
+// drawn [2], full [3]) for the recorders (fpga/tools/video_dump).
+export fn hwMixActive() u32 {
+    return @intFromBool(video.mixActive());
+}
+export fn hwMixBegin() void {
+    video.mixBegin();
+}
+export fn hwMixPlane(plane: u32) void {
+    if (plane < memmap.NB_PLANES) video.mixPlane(plane);
+}
+export fn hwMixPtr() i32 {
+    return @intCast(video.mixPicture());
+}
+export fn hwMixLine(plane: u32, line: u32) u32 {
+    if (plane >= memmap.NB_PLANES or line >= memmap.RASTER_HEIGHT) return 0;
+    return video.mixLine(plane, line);
 }
 export fn hwBlit() void {
     blitter.execute();
@@ -89,6 +110,7 @@ export fn hwVersion() u32 {
 // and trapped the machine on boot).
 export fn hwSetCartHigh(high: u32) void {
     video.setCartHigh(high);
+    video.mixForget(); // a new cart: no blend mode seen yet
 }
 export fn hwRamBase() u32 {
     return memmap.CART_RAM_BASE;

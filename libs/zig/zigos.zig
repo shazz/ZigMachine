@@ -66,7 +66,9 @@ const glyph_line = @import("effects/glyph_line.zig");
 pub const linepal = @import("effects/linepal.zig"); // rgb(); LinePalette below
 pub const tc = @import("truecolor.zig"); // HW 1.15.0 RGB565 planes: Fb, rgb565 (LogicalFB.setTruecolorPlane)
 pub const astro = @import("astro.zig"); // HW 1.18.0 SPIKE: ASTROLABE, f64 and batches on the ARM (docs/hardware/studies/ARM_FPU_COPROC.md)
+pub const blend = @import("blend.zig"); // HW 1.22.0: blend modes (ADD / SUB / MUL a plane) + the true-colour key (caps fresco_blend)
 pub const caps = @import("caps.zig"); // HW 1.19.0: the capability word, which optional units exist (docs/hardware/ABI_RULES.md)
+pub const vu = @import("vu_job.zig"); // table 1.31: jobs for PEREGRINE's VU1 (caps bit 9), served by the cart where there is none
 /// Up to `n` palette entries per visible line, allocated per pixel colour, replayed by an HBL.
 pub fn LinePalette(comptime n: usize) type {
     return linepal.LinePalette(LogicalFB, ZigOS, .{ .rows = HEIGHT, .visible_top = VERTICAL_BORDERS_HEIGHT }, n);
@@ -756,6 +758,17 @@ pub const LogicalFB = struct {
         writeU8(hw.REG_TC_OFS_B + id, @bitCast(b));
     }
 
+    // How this plane's layer mixes over the planes below it (HW 1.22.0, zg.blend; caps fresco_blend, else ALPHA).
+    pub fn setBlendMode(self: *LogicalFB, m: blend.Mode) void {
+        writeU16(hw.REG_BLEND, blend.withMode(readU16(hw.REG_BLEND), @intCast(self.id), m));
+    }
+
+    // A true-colour plane's pixels equal to the key colour (ZigOS.setTruecolorKeyColour) are transparent
+    // (HW 1.22.0, caps fresco_blend; else the plane stays opaque). The key is the pixel before the fade.
+    pub fn setTruecolorKey(self: *LogicalFB, on: bool) void {
+        writeU16(hw.REG_BLEND, blend.withKey(readU16(hw.REG_BLEND), @intCast(self.id), on));
+    }
+
     // Show another true-colour buffer (zg.truecolorBuffer) from the next frame: FB_BASE moves,
     // the pixels stay. Returns the buffer it showed before, to draw the next frame in.
     pub fn showTruecolor(self: *LogicalFB, next: tc.Fb) tc.Fb {
@@ -1089,6 +1102,7 @@ pub const ZigOS = struct {
         self.removeHBLHandler();
 
         writeU8(hw.REG_RESOLUTION, hw.RES_PLANES);
+        writeU16(hw.REG_BLEND, 0); // HW 1.22.0: every plane ALPHA, no key (a scene never inherits another's)
         self.background_color = Color{ .r = 0, .g = 0, .b = 0, .a = 255 }; // black borders unless the scene sets one (Matt, 2026-10-18)
         writeU32(hw.REG_BACKGROUND, self.background_color.toRGBA());
 
@@ -1102,6 +1116,12 @@ pub const ZigOS = struct {
             lfb.bind(vramAlloc(hw.NORMAL_FB_BYTES));
             lfb.init(self);
         }
+    }
+
+    // The colour every keyed true-colour plane leaves transparent (HW 1.22.0, REG_TC_KEY: one for all planes).
+    pub fn setTruecolorKeyColour(self: *ZigOS, rgb565: u16) void {
+        _ = self;
+        writeU16(hw.REG_TC_KEY, rgb565);
     }
 
     // --- Features ---

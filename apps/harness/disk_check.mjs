@@ -99,6 +99,7 @@ async function hostEnv(memory, machine, rom) {
         hostMp3Ctl: noop, hostMp3Feed: noop, hostMp3Status: () => 0, // table 1.11: no MP3 player here
         hostBardAttach: () => 0, // table 1.12: no BARD queue here
         hostBardJob: () => 0, // table 1.24: no coprocessor here (the cart serves its own jobs)
+        hostVuJob: () => 0, // table 1.31: no VU here (the cart serves its jobs itself)
         hostPointerBox: noop, // table 1.21: the board's mouse box
         netOp: () => -1, // table 1.22: ZIGNIC, no card here
         hostMicros: () => 0, // the benchmark clock (docs/project/DECISIONS.md 2026-10-10); 0 = none, fixed work

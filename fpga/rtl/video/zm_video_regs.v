@@ -11,7 +11,9 @@
 // last background line. Those win over a CPU write in the same clock.
 `default_nettype none
 
-module zm_video_regs (
+module zm_video_regs #(
+    parameter integer BLEND = 0      // zm_video_comp.v BLEND: word 0 (RESOLUTION, BLEND) reads back
+) (
     input  wire          clk,
     input  wire          cpu_we,
     input  wire [4:0]    cpu_word,       // word index in the block (offset / 4)
@@ -88,7 +90,7 @@ module zm_video_regs (
     // was -138 LUT (OOC, the true-colour study, docs/hardware/studies/TRUECOLOR_PLANE.md "payer 1").
     localparam integer W_HS0 = ZM_REG_HSCROLL / 4, W_HS1 = ZM_REG_HSCROLL / 4 + 1;
     localparam [4:0] C_BG = W_BG, C_FRAME = W_FRAME, C_HS0 = W_HS0, C_HS1 = W_HS1, C_BCOUNT = W_BCOUNT, C_BDROP = W_BDROP;
-    localparam [4:0] C_TCF = W_TCF, C_TCR = W_TCR, C_TCG = W_TCG, C_TCB = W_TCB;
+    localparam [4:0] C_TCF = W_TCF, C_TCR = W_TCR, C_TCG = W_TCG, C_TCB = W_TCB, C_RES = W_RES;
     reg [31:0] rd;
     always @(*) case (cpu_rword)
         C_BG:     rd = regs[W_BG * 32 +: 32];
@@ -101,6 +103,9 @@ module zm_video_regs (
         C_TCR:    rd = regs[W_TCR * 32 +: 32];
         C_TCG:    rd = regs[W_TCG * 32 +: 32];
         C_TCB:    rd = regs[W_TCB * 32 +: 32];
+        // BLEND: the board's boot probe (cycles/bcaps.c) writes REG_BLEND and reads it back here; a
+        // compositor without blend modes answers 0, so the firmware clears capability fresco_blend.
+        C_RES:    rd = BLEND != 0 ? regs[W_RES * 32 +: 32] : 32'd0;
         default:       rd = 32'd0;
     endcase
     assign cpu_rdata = rd;

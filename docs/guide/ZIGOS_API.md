@@ -464,6 +464,32 @@ The block, one writer per word: 8 header words (magic `ZMBJ`, slots, head: the c
 words: op, seq (the cart's, last), done (the server's, last), err, cycles, result, 10 arguments. On the board
 see `docs/hardware/FPGA_SOUND_CPU.md` ("BARD jobs").
 
+## 8f. VU1 jobs: PEREGRINE's geometry core (system table 1.31, capability bit 9 `vu1`)
+
+`zg.vu` (`libs/zig/vu_job.zig`, docs/hardware/studies/PEREGRINE_VU.md): a second RISC-V core (rv32im + ZM-X) that runs a
+cart's jobs on the cart's own memory, at the cart's own offsets. The cart ships the VU's program on its own disk (a ZVU
+file: `zg.vu.Header`, then the image linked at the VU's 0x4000_0000), reads it into a 4 KiB aligned buffer of
+`Header.footprint` bytes, and opens it; then each frame:
+
+```zig
+if (zg.vu.present() and zg.vu.open(hdr)) { // once: the program runs on the VU
+    // frame N: wait for job N-1 (one job in flight), rebuild the job, kick it, draw N-1's answer, free it
+    while (zg.vu.done(kicked) == 0) {}
+    _ = zg.vu.kick(&job);
+    kicked += 1;
+    drawLastAnswer();
+    zg.vu.free(kicked - 1);
+}
+```
+
+- `present()`: the capability word has `vu1`. **No software host sets it** (the browser, the native host, KESTREL): every
+  op answers 0 there, and the cart serves its jobs itself, from the source the program was built from (same bytes).
+- `done(k)` answers 1 once k jobs are answered (the board's firmware drops ZIGGY's D-cache then), 0 while not, 2 if the
+  VU faulted: take the job back and serve it.
+- The firmware refuses a program window or a job outside the cart's memory, and a kick while a job is unanswered.
+- The worked example is Kestrel Racing's key F8 (`apps/zig/scenes/racer/vupath.zig`, `vuremote.zig`; its program
+  `apps/zig/racer_vu_serve.zig`, built by `tools/racer/vu_program.sh`).
+
 ## 9. Build & run
 
 ```

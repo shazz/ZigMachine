@@ -68,6 +68,7 @@ pub fn show(d: anytype, w: usize, now: *const fn () u32) usize {
 
 /// Library entry `w` on show (the Demo's setTrack): loaded, bound, its look installed, the lap script and the frame's caches reset.
 pub fn setTrack(d: anytype, w: usize, now: *const fn () u32) void {
+    @import("vupath.zig").drain(); // R85 phase C: no VU job may still read the buffers the load rewrites
     d.which = show(d, w, now); // w, or the oval when the file is refused
     d.script = 0;
     d.f.seen_stamp = 0;
@@ -82,12 +83,14 @@ pub fn setTrack(d: anytype, w: usize, now: *const fn () u32) void {
 
 /// The cars for the track on show: its `<TRACK>.KCR`, the disk's `CAR.KCR`, or the built-in GT (cars.zig; the palette follows).
 pub fn cars(d: anytype) void {
+    @import("vupath.zig").drain();
     d.lib.cars.forTrack(d.lib.list[d.which].label(), &d.lib.rej);
 }
 
 /// Garage entry `i` on show (the car select, key [ / ]: board batch), live in a race too: its set read (a refused file
 /// falls back to the GT, named in the refusals), its ramps installed, a tagged set's class taken (cars.choose).
 pub fn chooseCar(d: anytype, i: usize) void {
+    @import("vupath.zig").drain(); // the car buffer is about to change under the job in flight
     const c = &d.lib.cars;
     if (!c.choose(i, &d.lib.rej)) _ = c.choose(c.garage.n, &d.lib.rej);
     look(d);

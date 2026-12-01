@@ -185,6 +185,27 @@ Measured on the loops they were chosen for (`tests/test_zmx2_bench.py`, 320x200)
 KESTREL's images keep calling the ROM. Note: two buffers exactly 1 MiB apart ran key8 at 28 c/px on both D16w2
 and D32w4 (off that stride 5.7): place a sprite sheet off a power-of-two distance from the plane it is keyed over.
 
+### ZM-X v3: four RGB565 ops (R85 improvement 7a, docs/project/DECISIONS.md 2026-11-29)
+
+True colour as a drawing format: a 32-bit word is two RGB565 pixels, and each op works on the six channel lanes
+(R5 G6 B5, twice; no carry crosses a channel). `add565s` (saturating add: glows, light), `sub565s` (saturating
+subtract: shadows), `avg565` (floor average, as avg8: blur and trails decay to black), `scale565` (each channel times
+`(s + 1) / 256`, s = rs2's low byte: 255 keeps the picture, 0 is black: fades, modulate). funct7 12..15, funct3 0, in
+`ZmX3Plugin`, written from MEMORY (`libs/zig/zmx3.zig` is the spec, `cycles/zmx_twin.h` zmx_565 the C twin, rom.wasm
+`zmAdd565s` ... the browser's, system table 1.30). Measured on a Zmx23 core (`tests/test_zmx3_bench.py`, 320x200,
+read wait 32), against the best rv32im SWAR on aligned words:
+
+| loop | plain rv32 | ZM-X v3 | gain |
+|---|---:|---:|---:|
+| radial blur pass (zoomed fetch + average) | 15.80 c/px | 13.75 c/px | x1.15 |
+| additive glow (picture + glow buffer) | 19.36 c/px | 11.70 c/px | x1.66 |
+| fade (scale by 170) | 15.37 c/px | 7.48 c/px | x2.05 |
+
+The blur is bound by its zoomed fetch (two u16 loads and a pack a word); the 565 floor average is only 5 SWAR ops,
+so avg565 saves little there and stays for its LUT price (a trail or cross-fade loop without a zoom gains more).
+The glow and the fade are bound by the line misses of their streams once the op is one instruction. A card image
+uses the ops when its core's name says `Zmx23` (boards.mk BOARD_ZMX3 -> split.mk ZM_ZMX3); bmain prints `ZM ZMX3 0/1`.
+
 ### Out of context (Vivado 2026.1, xc7z020, the core alone, placed and routed at 10 ns)
 
 | core | LUT | FF | RAMB36 | DSP | WNS |
@@ -195,6 +216,14 @@ and D32w4 (off that stride 5.7): place a sprite sheet off a power-of-two distanc
 | I16w2D64w4SealFpuZmxE | 4,239 | 3,248 | 25.5 | 6 | +0.312 |
 | I16w2D16w2SealFpuZmx2E (v2) | 4,317 | 3,279 | 12.5 | 6 | +0.655 |
 | I16w2D32w4SealFpuZmx2E (both) | 4,396 | 3,281 | 17.5 | 6 | +0.427 |
+| I16w2D32w4SealFpuZmx23E (+ ZM-X v3, 29 Nov) | 4,793 (+397) | 3,355 | 17.5 | 6 | +0.295 |
+| I16w2D32w4SealFpuZmx2E at 9 ns (111.1 MHz) | 4,403 | 3,337 | 17.5 | 6 | +0.585 |
+| I16w2D32w4SealFpuZmx23E at 9 ns (111.1 MHz) | 4,808 (+405) | 3,331 | 17.5 | 6 | +0.139 |
+
+ZM-X v3's six channel multipliers went to LUTs (0 DSP more). Neither v3 run's worst path goes through ZmX3Plugin: at
+10 ns it is decode->execute RS2 into the D$'s collision check (RS2 now also feeds v3's lanes), at 9 ns the I$ fetch
+into the FPU scoreboard, the path the 111.1 MHz SoC builds already name. The v2 baseline run reproduced the table's
+row above to the LUT. One seed each; the SoC bit decides.
 
 ### The SoC on the 7020 (`make BOARD=peregrine bitstream`, `fit`, one variant at a time)
 
@@ -329,3 +358,59 @@ now beats comparing it (static.p1 410 K -> 300 K sys), so vadapt.h went OFF, and
 then composited every line of the no-plane frames that follow. Fix: a frame with no plane is planned
 without vadapt (`vd_untimed`, cycles/vdirty.h; tests/test_vdirty.py, break test VD_BREAK=NOPLANE). It needs
 a new system image, not a new bit.
+
+## First-class true colour, part 7a (R85 improvement 7, 29 Nov 2026, branch feat/peregrine-tc7a)
+
+Matt, 29 Nov: "tc will become the first class citizen for 3d demos". 7a is the two cheapest items: FRESCO's blend
+modes with a true-colour key (R1, HW 1.22.0, docs/hardware/HW_API.md "Blend modes", DECISIONS 2026-11-29) and
+ZM-X v3's RGB565 ops (above, "ZM-X v3"). 7b is CHISEL writing RGB565.
+
+**Blend modes**: a plane mixes ALPHA (the 1.21.0 picture), ADD, SUB or MUL (modulate) over the planes below,
+per line, and a keyed true-colour plane leaves one RGB565 value (TC_KEY, before the fade) transparent. The
+machine's mixer (machine/video_blend.zig) is the spec; FRESCO's `zm_video_comp` BLEND computes the same bytes
+(fpga/tests/test_rtl_video_blend.py: the whole corpus + s:blend, plane-major and line-major, on the wire, 16
+mutants). Out of context on the 7020, placed at 8 ns (the comp clock), OVERLAP 3: 2,513 LUT / 2,224 FF /
+5 BRAM / 16 DSP / +0.661 ns without, 2,785 / 2,482 / 5 / 16 / +0.458 with (+272 LUT, 0 DSP: MUL reuses the
+second multiplier). KESTREL: the generated gateware (.v .xdc .tcl csr.json) and the synthesised compositor
+netlist (OOC, 7010, attributes aside) are identical to origin/main's.
+
+**The 7a bit** (`PEREGRINE_ALL_7A_SYS111` = PEREGRINE_ALL_SYS111 + the Zmx23 ZIGGY + `fresco_blend`, 111.1 MHz,
+`fit`, Vivado 2026.1, one seed; prototypes/peregrine_day1/tc7a/, local):
+
+| bit | sys WNS / WHS | comp WNS | pix / pix5x WNS | LUT | FF | slices | BRAM tiles | DSP | .bit md5 |
+|---|---|---|---|---:|---:|---:|---:|---:|---|
+| A PEREGRINE_ALL_SYS111 (set A) | +0.041 / +0.016 | +0.296 | +1.209 / +0.775 | 19,106 | 18,760 | 7,854 | 56 | 79 | 2ed2f3a7 |
+| 7a PEREGRINE_ALL_7A_SYS111 | +0.040 / +0.018 | +0.298 | +1.200 / +0.327 | 19,571 (+465) | 18,934 | 7,935 (59.7 %) | 56 | 85 (+6) | 4536a088 |
+
+Every constraint is met; sys is below the +0.2 ns bar as set A was, and its worst path is set A's audio mix
+(`zm_audio_soc/u_core/u_mix/ym_p_reg` -> `out_l_reg`), not a 7a path. The +6 DSP are ZIGGY's (12 against the
+v2 core's 6: in the SoC's synthesis v3's six scale565 multipliers went to DSPs, in the core's OOC to LUTs).
+
+**Board plan** (the lead installs; no step needs JTAG): the bit, a system image of this branch (table 1.30:
+`make build/hcycles/split/board_snd_fpu/sys.bin ZM_AUDIO=snd ZM_FPU=1 SND_FPU=1` with `BOARD=peregrine` and the
+Zmx23 core named), the carts built `split-cart ZM_AUDIO=snd ZM_FPU=1 ZM_ZMX=1 ZM_ZMX2=1 ZM_ZMX3=1`. Boot prints
+`ZM ZMX3 1`; the capability word has bit 10 (fresco_blend) only on this bit (bcaps.c's probe). PLANES LAB
+(cart 170): keys e t y j cycle plane 0..3's mode, k the true-colour key; compare with the browser's picture.
+
+### The combined bit: f64 at 111.1 MHz and 7a (29 Nov, branch integ/peregrine-combined)
+
+`PEREGRINE_ALL_F64_TC7A_SYS111` = PEREGRINE_ALL_F64_SYS111 (docs/hardware/boards/PEREGRINE_F64.md "CHISEL TRI_PRE") with
+one ZIGGY holding both RV32D and ZM-X v3, `I16w2D32w4SealFpuDZmx23EPRF` (`make vexgen-peregrine-f64-zmx3`: EPRF's flags
++ `zmx3`), and `fresco_blend`. The merge regenerates EPRF, Zmx23E and the BARD cores byte for byte against both branches.
+`fresco_blend` travels in soc/zm_z7.py BoardOpts, so KESTREL's release elaborates as on origin/main (csr.json, .xdc,
+.tcl identical; platform_z7.v differs in LiteX's date and the clock tree comment's order only). The CSR map is set C's
+and the 7a bit's (one csr.json for all three).
+
+| bit | sys WNS / WHS | comp WNS | pix / pix5x WNS | LUT | FF | slices | BRAM tiles | DSP | .bit md5 |
+|---|---|---|---|---:|---:|---:|---:|---:|---|
+| PEREGRINE_ALL_F64_TC7A_SYS111 (`perf`, one seed) | +0.255 / +0.024 | +0.326 | +1.209 / +1.245 | 23,809 | 21,016 | 8,774 (66.0 %) | 59 | 85 | 6c92f7f0 |
+
+Every constraint is met, above the +0.2 ns bar on this placement (the f64 set moves ~0.2 ns between placements). Worst
+sys paths: CHORUS's PCM wrap (`u_pcm/c` -> `st` CE, 10 levels, +0.255), FpuCore's add -> `merge_discardPre`
+(12 levels, +0.319), ZM-X v3's result (`RS2` -> `execute_to_memory_ZMX3_RESULT`, 10 levels, +0.353), BARD's decode
+(+0.368, 77 % route).
+
+**Board plan**: the system image `make build/hcycles/split/board_snd_fpud/sys.bin ZM_AUDIO=snd ZM_FPU=2 SND_FPU=1`
+(table 1.30), carts `split-cart ZM_AUDIO=snd ZM_FPU=2 ZM_ZMX=1 ZM_ZMX2=1 ZM_ZMX3=1`. Boot prints `ZM ZMX3 1`,
+`ZM BLEND 1` and `ZM F64 1`; the capability word has bits 7, 8 and 10. Then the 7a plan (PLANES LAB e t y j / k, OBJ's
+radial blur) and the f64 plan (RAYTRACE key 6, bench f64.div) on the one bit.

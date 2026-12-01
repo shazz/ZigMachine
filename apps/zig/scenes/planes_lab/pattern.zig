@@ -45,14 +45,16 @@ pub fn rgb565(c: Rgb) u16 {
     return (@as(u16, c.r >> 3) << 11) | (@as(u16, c.g >> 2) << 5) | (c.b >> 3);
 }
 
-/// The true-colour table of plane p: its band in its hue, the others a quarter as bright.
-pub fn fill16(p: usize, t: []u16) void {
+/// The true-colour table of plane p: its band in its hue, the others a quarter as bright, or
+/// `key` (the keyed configuration, HW 1.22.0: they are then transparent).
+pub fn fill16(p: usize, t: []u16, key: ?u16) void {
     for (0..PERIOD) |r| {
         for (0..W) |x| {
             const u = x + r;
             const c = hue(p, (u / 2) % RAMP);
             const own = (u / 16) % 4 == p;
-            t[r * W + x] = if (own) rgb565(c) else rgb565(.{ .r = c.r >> 2, .g = c.g >> 2, .b = c.b >> 2 });
+            const dark = key orelse rgb565(.{ .r = c.r >> 2, .g = c.g >> 2, .b = c.b >> 2 });
+            t[r * W + x] = if (own) rgb565(c) else dark;
         }
     }
 }

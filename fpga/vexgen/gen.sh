@@ -14,12 +14,18 @@
 # and RV32D (PEREGRINE only: a 64-bit D$ behind a 32-bit Wishbone, vexgen/src/main/scala/zm/ZmDBus64.scala);
 # `fpupipe` registers the CPU -> FPU command (ZmFpuPipe.scala: the D core's timing); `roundpipe` sets
 # FpuParameter.roundPipe (vexgen/patches/fpucore_round_pipe.patch: the f64 rounding's shift count a stage early);
+# `dmux` registers the D$'s way mux in MEMORY (DataCacheConfig.earlyDataMux); `addpipe`, `mulpipe`, `backpipe`,
+# `mergepipe`, `singlefast`, `divdirect` are vexgen/patches/fpucore_timing111.patch's FpuParameter options (the f64
+# core at 111.1 MHz, docs/hardware/boards/PEREGRINE_F64.md "111.1 MHz": zero-latency cuts in FpuCore, and f32
+# fdiv/fsqrt at the f32 core's cycles); `brk=<name>` builds a break-test mutant (tests/test_f64.py), never a release core;
 # `snd` prefixes every module ZmSnd_ (the sound CPU next to the cart CPU in one SoC:
 # docs/hardware/FPGA_SOUND_CPU.md), so the two netlists' VexRiscv/DataCache/InstructionCache never clash;
+# `vu` prefixes them ZmVu_ (PEREGRINE's VU1, docs/hardware/studies/PEREGRINE_VU.md: a third core in the SoC);
 # `nodiv` drops the divider (Zmmul: DIV/REM trap, so the firmware is built -march=rv32i_zmmul);
 # `zmx` adds the ZM-X v1 custom ops (docs/hardware/studies/KESTREL_NEXT_ISA.md, ZmXPlugin + ZmMulPlugin's mulsh),
 # `zmxearly` the same with ZmXPlugin's result bypassed from EXECUTE (the timing comparison);
 # `zmx2` adds ZM-X v2's packed byte ops (min8u, max8u, key8, perm8: PEREGRINE only, written from MEMORY);
+# `zmx3` adds ZM-X v3's RGB565 ops (add565s, sub565s, avg565, scale565) and v2 with them (PEREGRINE only);
 # `tcm` adds a tightly coupled data port at 0x9E000000 (ZmTcm.scala, docs/hardware/studies/BARD_BRAM_STUDY.md);
 # `eb` resolves branches in EXECUTE (one cycle less a mispredict), `shex` gives the shifter's result
 # in EXECUTE (docs/hardware/studies/BARD_CPI_STUDY.md).
@@ -47,12 +53,21 @@ for spec in "$@"; do
             double) opts+=" --double" ;;
             fpupipe) opts+=" --fpuPipe" ;;
             roundpipe) opts+=" --roundPipe" ;;
+            dmux) opts+=" --dMux" ;;
+            addpipe) opts+=" --addPipe" ;;
+            mulpipe) opts+=" --mulPipe" ;;
+            backpipe) opts+=" --backPipe" ;;
+            mergepipe) opts+=" --mergePipe" ;;
+            singlefast) opts+=" --singleFast" ;;
+            divdirect) opts+=" --divDirect" ;;
             brk=*) opts+=" --brk ${f#brk=}" ;;
             snd) opts+=" --prefix ZmSnd_" ;;
+            vu) opts+=" --prefix ZmVu_" ;;
             nodiv) opts+=" --noDiv" ;;
             zmx) opts+=" --zmx" ;;
             zmxearly) opts+=" --zmxEarly" ;;
             zmx2) opts+=" --zmx2" ;;
+            zmx3) opts+=" --zmx3" ;;
             tcm) opts+=" --dTcm" ;;
             eb) opts+=" --earlyBranch" ;;
             shex) opts+=" --shiftEarly" ;;

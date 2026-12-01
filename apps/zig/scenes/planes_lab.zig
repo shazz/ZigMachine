@@ -9,6 +9,7 @@
 //   d           redraw STATIC / FULL / BAND      b        the band's lines (8 .. 100)
 //   r           raster OFF / COPPER / HBL        c / x    CPU busy loop up / down
 //   h           the HUD                          g        the defaults        Escape  leave
+//   e t y j     plane 0..3's blend mode (ALPHA ADD SUB MUL)   k  the true-colour key (HW 1.22.0)
 // Each plane draws diagonal stripes (planes_lab/pattern.zig), a band of its own and transparent
 // gaps, so all four 8-bit planes show; the raster is a bar on the paper of the lowest 8-bit
 // plane. All integer: the tables are built at init, a frame copies table rows.
@@ -54,7 +55,7 @@ pub const Demo = struct {
             self.t.t8[p] = zg.mem.mustAlloc(u8, pat.PERIOD * pat.W);
             self.t.t16[p] = zg.mem.mustAlloc(u16, pat.PERIOD * pat.W);
             pat.fill8(p, self.t.t8[p]);
-            pat.fill16(p, self.t.t16[p]);
+            pat.fill16(p, self.t.t16[p], null);
         }
         self.apply(self.c);
     }
@@ -94,6 +95,8 @@ pub const Demo = struct {
 
     // A clean machine and this configuration's planes, drawn once at phase 0.
     fn apply(self: *Demo, c: cfg.Config) void {
+        // the true-colour tables in the key's colour or not (init filled them unkeyed)
+        if (c.key != self.c.key) for (0..cfg.NB_PLANES) |p| pat.fill16(p, self.t.t16[p], if (c.key) cfg.TC_KEY else null);
         self.c = c;
         planes.build(self.os, c, &self.pls);
         if (c.rasterPlane()) |p| planes.raster(p, self.fc);

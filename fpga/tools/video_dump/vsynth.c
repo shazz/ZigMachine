@@ -70,13 +70,19 @@ static void frame(const char* dir, int f) {
     vd_dump_pfb(m);
     g_sc->frame(f);
     vd_dump_mem(m);
+    w2c_machine_hwMixBegin(&g_env.machine);
     for (uint32_t p = 0; p < ZM_NB_PLANES; p++) {
         if (!((g_sc->planes >> p) & 1)) continue;
         vd_pass_start(m, p + 1);
         w2c_machine_hwRenderPlane(&g_env.machine, p);
         vd_pass_end(m);
+        uint8_t lines[ZM_RASTER_HEIGHT];
+        for (uint32_t y = 0; y < ZM_RASTER_HEIGHT; y++) lines[y] = (uint8_t)w2c_machine_hwMixLine(&g_env.machine, p, y);
+        vd_blend(p, lines);
+        w2c_machine_hwMixPlane(&g_env.machine, p);
         vd_dump_pfb(m);
     }
+    if (g_sc->planes) vd_dump_pic(m, (uint32_t)w2c_machine_hwMixPtr(&g_env.machine));
     vd_end(m, g_sc->planes);
 }
 

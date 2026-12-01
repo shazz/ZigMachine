@@ -41,4 +41,6 @@ test {
     _ = @import("scenes/racer/rescue_test.zig");
     _ = @import("scenes/racer/pace.zig");
     _ = @import("scenes/racer/panofile_test.zig");
+    _ = @import("scenes/racer/vujob_test.zig");
+    _ = @import("scenes/racer/vubands.zig");
 }

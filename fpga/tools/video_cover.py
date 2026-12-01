@@ -17,6 +17,7 @@ REG_WORDS = 32
 PAL0 = REG_WORDS
 BEAM0 = PAL0 + mm.NB_PLANES * mm.PAL_ENTRIES
 TC_FADE_REGS = (mm.REG_TC_FADE, mm.REG_TC_OFS_R, mm.REG_TC_OFS_G, mm.REG_TC_OFS_B)  # HW 1.16.0
+BLENDS = {1: "add", 2: "sub", 3: "mul"}  # HW 1.22.0 REG_BLEND's modes (0 is ALPHA)
 MODES = {0: "normal", 1: "fullscreen", 2: "scroll", 3: "medium", 4: "overscan", 5: "truecolor", 6: "truecolor_full"}
 
 
@@ -50,8 +51,8 @@ def mode_of(state: dict[int, int], plane: int) -> str:
     return "fullscreen" if stride == mm.STRIDE_FULLSCREEN else "normal"
 
 
-def _effects(delta: dict[int, int], pas: int, state: dict[int, int]) -> set[str]:
-    """Effects one handler's writes exercise for the pass consuming them."""
+def _effects(delta: dict[int, int], pas: int, state: dict[int, int], pre: dict[int, int]) -> set[str]:
+    """Effects one handler's writes exercise for the pass consuming them (`pre`: the state before)."""
     out = set()
     if pas == 0:
         if _byte(state, mm.REG_BEAM_COUNT, 2):
@@ -65,11 +66,15 @@ def _effects(delta: dict[int, int], pas: int, state: dict[int, int]) -> set[str]
         out.add("palette_per_line")
     if (mm.REG_HSCROLL + plane * 2) // 4 in delta:
         out.add("hscroll_per_line")
-    if mm.REG_RESOLUTION // 4 in delta:
+    if _byte(state, mm.REG_RESOLUTION, 1) != _byte(pre, mm.REG_RESOLUTION, 1):  # not BLEND, in its word
         out.add("resolution_per_line")
     if {r // 4 for r in TC_FADE_REGS} & delta.keys():
         out.add("tc_fade_per_line")
-    if mm.REG_RES_FLICKER // 4 in delta:
+    if _byte(state, mm.REG_BLEND, 2) >> (4 * plane) & 15 != _byte(pre, mm.REG_BLEND, 2) >> (4 * plane) & 15:
+        out.add("blend_per_line")
+    if _byte(state, mm.REG_TC_KEY, 2) != _byte(pre, mm.REG_TC_KEY, 2):
+        out.add("tc_key_per_line")
+    if _byte(state, mm.REG_RES_FLICKER, 2) != _byte(pre, mm.REG_RES_FLICKER, 2):  # not TC_KEY, its word's other half
         hpos = _byte(state, mm.REG_FB_HBL_POS + plane * 2, 2)
         on_time = abs(hpos - mm.OVERSCAN_MAGIC_X) <= mm.OVERSCAN_X_TOL
         out.add("flicker_hit" if on_time else "flicker_miss")
@@ -107,11 +112,16 @@ def cover(frames_dir: Path, frame: int) -> set[str]:
                 _byte(state, mm.REG_TC_FADE + pas - 1, 1) & 31 or any(_byte(state, r + pas - 1, 1) for r in TC_FADE_REGS[1:])
             ):
                 found.add("tc_fade")  # a true-colour pass with a fade or an offset (HW 1.16.0)
+            nib = _byte(state, mm.REG_BLEND, 2) >> (4 * (pas - 1)) & 15
+            if nib & 3:
+                found.add("blend_" + BLENDS[nib & 3])  # HW 1.22.0, as the pass starts
+            if nib & mm.BLEND_KEY and mode_of(state, pas - 1).startswith("truecolor"):
+                found.add("tc_key")
         if kind == 1:
             pre = dict(state)
         if kind == 2:
             changed = {w: v for w, v in state.items() if pre.get(w, 0) != v}
-            found |= _effects(changed, pas, state)
+            found |= _effects(changed, pas, state, pre)
     if planes.bit_count() > 1:
         found.add("layered")
     return found | canvas_alpha(frames_dir, frame)

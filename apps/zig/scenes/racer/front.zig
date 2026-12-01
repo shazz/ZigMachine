@@ -131,7 +131,7 @@ pub fn key(d: anytype, cp: u32) bool {
             .garage => nav.toSelect(d, .back),
             else => nav.fire(d, .back),
         },
-        'z', 'h', 'j', '_', 'o', 'u', 'c', 'p', ' ', 0xE012, 'J', 'U', 'V', 'R', 'K', '[', ']', '&', '~', '*', '<', '>', '|', 'P' => return false, // audio, OSD, pause, quit, the car, the --break keys: it stays
+        'z', 'h', 'j', '_', 'o', 'u', 'c', 'p', ' ', 0xE012, 'J', 'U', 'V', 'R', 'K', '[', ']', '&', '~', '*', '<', '>', '|', 'P', 0xE008 => return false, // audio, OSD, pause, quit, the car, the --break keys, the VU path (F8): it stays
         else => {
             if (st != .results) d.game.setMode(.off); // a debug key: the bare benchmark view, then the key's own job
             return false;

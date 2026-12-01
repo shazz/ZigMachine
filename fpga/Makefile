@@ -112,14 +112,47 @@ vexgen-peregrine:
 		I16w2D16w2SealFpuZmx2E:16384:2:16384:2:seal,fpu,zmxearly,zmx2 I16w2D32w4SealFpuZmx2E:16384:2:32768:4:seal,fpu,zmxearly,zmx2 \
 		I16w2D64w4SealFpuZmx2E:16384:2:65536:4:seal,fpu,zmxearly,zmx2
 
+# PEREGRINE's first-class true colour (R85 improvement 7a): ZM-X v3's RGB565 ops on top of v2
+# (`zmx3` implies `zmx2`; the name keeps "Zmx2" so boards.mk's v2 gate still holds).
+# tests/test_zmx3.py and test_zmx3_bench.py run every Zmx23 netlist.
+.PHONY: vexgen-peregrine-zmx3
+vexgen-peregrine-zmx3:
+	vexgen/gen.sh I16w2D32w4SealFpuZmx23E:16384:2:32768:4:seal,fpu,zmxearly,zmx3
+
 # PEREGRINE R85 improvement 5: ZIGGY with RV32D (vexgen `double`: FpuPlugin withDouble, the D$ 64 bits wide
 # behind vexgen/src/main/scala/zm/ZmDBus64.scala's 32-bit Wishbone; `fpupipe` and `roundpipe`: the timing)
 # on improvement 3's D$ + ZM-X v2, and
 # BARD with the f32 FPU and a 32 KiB D$. tests/test_f64.py runs every FpuD netlist.
+# EPRF: the 111.1 MHz f64 core (docs/hardware/boards/PEREGRINE_F64.md "111.1 MHz"): EPR with the D$'s way mux
+# registered, FpuCore's zero-latency cuts (vexgen/patches/fpucore_timing111.patch) and f32 fdiv/fsqrt at the f32
+# core's cycles. SndNdD16Dyn8SxFpu: KESTREL's BARD (D$ 16 KiB) + the f32 FPU (Matt, 29 Nov: the 32 KiB D$ gained nothing).
+F64_111 := dmux,addpipe,mulpipe,backpipe,mergepipe,singlefast,divdirect
 .PHONY: vexgen-peregrine-f64
 vexgen-peregrine-f64:
 	vexgen/gen.sh I16w2D32w4SealFpuDZmx2EPR:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe \
-		SndNdD32Dyn8SxFpu:16384:2:32768:2:snd,nodiv,dynpred,h8,shex,fpu
+		I16w2D32w4SealFpuDZmx2EPRF:16384:2:32768:4:seal,double,zmxearly,zmx2,fpupipe,roundpipe,$(F64_111) \
+		SndNdD32Dyn8SxFpu:16384:2:32768:2:snd,nodiv,dynpred,h8,shex,fpu \
+		SndNdD16Dyn8SxFpu:16384:2:16384:2:snd,nodiv,dynpred,h8,shex,fpu
+
+# 5 + 7a in one ZIGGY (29 Nov, soc/board_soc.py PEREGRINE_ALL_F64_TC7A_SYS111): EPRF with ZM-X v3's RGB565 ops
+# (`zmx3` implies `zmx2`). Its name holds "FpuD" and "Zmx23", so tests/test_f64.py AND test_zmx3.py run it.
+.PHONY: vexgen-peregrine-f64-zmx3
+vexgen-peregrine-f64-zmx3:
+	vexgen/gen.sh I16w2D32w4SealFpuDZmx23EPRF:16384:2:32768:4:seal,double,zmxearly,zmx3,fpupipe,roundpipe,$(F64_111)
+
+# PEREGRINE R85 improvement 6 phase C: VU1, the async geometry core (docs/hardware/studies/PEREGRINE_VU.md): BARD's
+# Dyn8Sx shape (I$ and D$ 16 KB: a smaller D$ saves no BRAM, PEREGRINE_VU.md section 6) with the divider, ZM-X v1 and the scratchpad port, modules prefixed ZmVu_.
+# tests/test_vu_bench.py and test_vu_frame.py run it.
+.PHONY: vexgen-vu
+vexgen-vu:
+	vexgen/gen.sh VuD16Dyn8SxZmxT:16384:2:16384:2:vu,dynpred,h8,shex,zmx,tcm
+
+# The cache sweep behind that choice (PEREGRINE_VU.md section 4: I$ 8/16 KB x D$ 2/4/8/16 KB on whole racer frames).
+.PHONY: vexgen-vu-sweep
+vexgen-vu-sweep:
+	vexgen/gen.sh VuI16D8Dyn8SxZmxT:16384:2:8192:2:vu,dynpred,h8,shex,zmx,tcm \
+		VuI16D4Dyn8SxZmxT:16384:2:4096:2:vu,dynpred,h8,shex,zmx,tcm VuI8D8Dyn8SxZmxT:8192:2:8192:2:vu,dynpred,h8,shex,zmx,tcm \
+		VuI8D4Dyn8SxZmxT:8192:2:4096:2:vu,dynpred,h8,shex,zmx,tcm VuI8D2Dyn8SxZmxT:8192:2:2048:2:vu,dynpred,h8,shex,zmx,tcm
 
 # --- plan step 0b-i: the native host (host/README.md) ----------------------
 # Every module goes through wasm2c with its own -n name; the host links
@@ -206,7 +239,7 @@ host: $(HOST)/$(CART)/host
 
 # The dirty-line proof (host/vdirty_main.c, cycles/vdirty.h): make host-vdirty CART=x, then
 # build/host/x/host_vdirty x 600 compares the skipping picture with a full composite every frame.
-# VD_BREAK=ROWS (PAL, BG, HANDLER, PICTURE, OVERDRAWN, COPPER, HOT, PALREF, NOPLANE, RECORDS, LBASE, FADE, PALWORDS, PALCOLOURS): build/host/x/host_vdirty_ROWS, the
+# VD_BREAK=ROWS (PAL, BG, HANDLER, PICTURE, OVERDRAWN, COPPER, HOT, PALREF, NOPLANE, RECORDS, LBASE, FADE, BLEND, PALWORDS, PALCOLOURS): build/host/x/host_vdirty_ROWS, the
 # planner with that input forgotten (tests/test_vdirty.py's break tests).
 VD_DEPS := build/vdump/zm_memmap.h host/vdirty_main.c host/vdirty_copper.h host/vdirty_spans.h cycles/vdirty.c cycles/vdirty.h cycles/vdlist.h cycles/vdrow.h cycles/vadapt.c cycles/vadapt.h
 VD_BIN  := host_vdirty$(if $(VD_BREAK),_$(VD_BREAK))

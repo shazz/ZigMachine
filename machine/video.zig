@@ -21,6 +21,7 @@ const arena = @import("arena.zig");
 const copper = @import("copper.zig");
 const tc = @import("video_tc.zig");
 const tc_fade = @import("video_tc_fade.zig");
+const blend = @import("video_blend.zig");
 const desk = @import("video_desk.zig");
 
 // The one host import the sealed machine needs: route an HBL point to the demo.
@@ -449,8 +450,8 @@ fn renderPlaneTruecolor(fb_id: usize, full: bool) void {
         const py = oy + ly;
         _ = lineStart(fb_id, hid, ly, hpos, py);
         const at = tc.lineAt(lb.at(ly, stride), hscroll(fb_id));
-        const f = tc_fade.read(region()[memmap.OFF_REG..][0..0x80], fb_id); // after the handler and record
-        tc.line(out64[(py * RW + ox) >> 1 ..][0..cols], region(), at, cols, f);
+        const regs = region()[memmap.OFF_REG..][0..0x80]; // after the handler and record
+        tc.line(out64[(py * RW + ox) >> 1 ..][0..cols], region(), at, cols, tc_fade.read(regs, fb_id), blend.key(regs, fb_id));
     }
 }
 
@@ -474,6 +475,8 @@ const PalWrites = struct {
 // `hline` is also the plane's row, which an LBASE starts from.
 fn lineStart(fb_id: usize, hid: u16, hline: usize, hpos: u16, py: usize) bool {
     if (hid != 0) hblDispatch(hid, @intCast(fb_id), @intCast(hline), @intCast(hpos));
+    // HW 1.22.0: the line's blend mode, after the handler (no copper record writes BLEND)
+    blend.lineNote(region()[memmap.OFF_REG..][0..0x80], fb_id, py);
     if (!cop.live) return false;
     const fx = copper.line(region()[0..memmap.OFF_PFB], &cop, fb_id, @intCast(py), PalWrites{ .palette = pal(fb_id) });
     if (fx.hscroll) |h| w16(memmap.REG_HSCROLL + fb_id * 2, h);
@@ -486,6 +489,7 @@ pub fn renderPlane(fb_id: usize) void {
     if (deskActive()) return; // desk mode composites nothing: renderDesk() makes the picture
     cop = copper.begin(region()[0..memmap.OFF_PFB], r16(memmap.REG_FB_COPPER + fb_id * 2));
     lb = .{ .off = fbBase(fb_id) };
+    blend.planeStart(fb_id, fullRaster(fb_id));
     switch (fbMode(fb_id)) {
         memmap.FB_MODE_SCROLL => return renderPlaneScroll(fb_id),
         memmap.FB_MODE_FULLSCREEN => return renderPlaneFullscreen(fb_id),
@@ -499,6 +503,35 @@ pub fn renderPlane(fb_id: usize) void {
     if (fbStride(fb_id) == memmap.STRIDE_FULLSCREEN) return renderPlaneFullscreen(fb_id);
     renderPlaneNormal(fb_id);
 }
+
+// Whether renderPlane's renderer for this plane draws the whole raster (its blend span, HW 1.22.0):
+// the dispatch below, mode for mode.
+fn fullRaster(fb_id: usize) bool {
+    return switch (fbMode(fb_id)) {
+        memmap.FB_MODE_FULLSCREEN, memmap.FB_MODE_OVERSCAN, memmap.FB_MODE_TRUECOLOR_FULL => true,
+        memmap.FB_MODE_MEDIUM => fbStride(fb_id) >= RW,
+        memmap.FB_MODE_SCROLL, memmap.FB_MODE_TRUECOLOR => false,
+        else => fbStride(fb_id) == memmap.STRIDE_FULLSCREEN,
+    };
+}
+
+// --- the machine's mixer (HW 1.22.0, video_blend.zig): the picture when a cart blends ---
+pub fn mixActive() bool {
+    return blend.active(region()[memmap.OFF_REG..][0..0x80]);
+}
+pub fn mixBegin() void {
+    blend.begin();
+}
+pub fn mixPlane(fb_id: usize) void {
+    blend.mixPlane(fb_id, pfb());
+}
+pub fn mixLine(fb_id: usize, py: usize) u8 {
+    return @bitCast(blend.line(fb_id, py));
+}
+pub fn mixForget() void {
+    blend.forget();
+}
+pub const mixPicture = blend.picturePtr;
 
 // --- the desk mode (HW 1.17.0, video_desk.zig) ---
 pub fn deskActive() bool {
