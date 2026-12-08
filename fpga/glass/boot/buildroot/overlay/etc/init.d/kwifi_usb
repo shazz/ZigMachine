@@ -89,6 +89,7 @@ rebind() {
 # gateway answer since), and while the dongle is still on the bus, the rebind instead.
 lost() {
     [ -e $RUN/gaveup ] && return 0
+    port_remedy "$1" && return 0 # kwifi_port: the power cut first, rate-limited by itself
     if [ -e $RUN/reprobed ] && dongle_on_bus; then
         rebind "$1 after a re-probe"
         return 0
@@ -123,7 +124,7 @@ check_usb() {
 
 # The gateway answered: whatever escalation was under way is over.
 usb_rearm() {
-    [ -e $RUN/reprobed ] || [ -e $RUN/rebinds ] || [ -e $RUN/gaveup ] || return 0
+    [ -e $RUN/reprobed ] || [ -e $RUN/rebinds ] || [ -e $RUN/gaveup ] || [ -e $RUN/portcycles ] || return 0
     log "gateway answers: Wi-Fi back ($(cat $RUN/rebinds 2>/dev/null || echo 0) USB rebinds), the watchdog re-armed"
-    rm -f $RUN/reprobed $RUN/rebinds $RUN/gaveup $RUN/rebind.at $RUN/reprobe.at  # a good recovery frees both gaps (v2)
+    rm -f $RUN/reprobed $RUN/rebinds $RUN/gaveup $RUN/rebind.at $RUN/reprobe.at $RUN/portcycles $RUN/port.at  # a good recovery frees both gaps (v2)
 }

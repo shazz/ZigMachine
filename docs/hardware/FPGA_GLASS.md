@@ -1780,6 +1780,23 @@ work on this board:
    "gave up" once and stops re-probing and rebinding (rejoins only) until the gateway answers, which
    re-arms it. A silent gateway with wlan0 up and the bus interrupting (the AP off) never rebinds.
    Not the dongle's USB id: a healthy BCM43143 also reads `0a5c:bd1e`.
+   **The hub port power cycle** (R105, 7 Dec; `etc/init.d/kwifi_port`, sourced by S99wifi): after a
+   SOFT reboot (`reboot`, `glass ctl reboot`) the board boots but wlan0 never appears, and only a power
+   cut brings the dongle back (the workaround was to plug it after the boot screen). Neither the
+   `authorized` toggle nor the controller rebind cuts power; the hub's own port file does. The BCM43143
+   (`0a5c:bd1e`) is on port 4 of a VIA 2109:2817 hub (`1-1`): `echo 1 > /sys/bus/usb/devices/1-1:1.0/1-1-port4/disable`,
+   4 s, `echo 0` = a real disconnect, a new enumeration, the firmware loaded, wlan0 back in 1 s (proven
+   by hand on the running board; the kernel prints one WARN trace in that re-probe, the driver keeps
+   working). `port_cycle` finds the port generically from the Broadcom device's name (`1-1.4` ->
+   `1-1:1.0/1-1-port4`, nested hubs `1-1.3.2` -> `1-1.3:1.0/1-1.3-port2`) and only ever touches a port a
+   Broadcom device hangs on: the keyboard, mouse and joystick share those hubs. It runs first, before
+   the re-probe and the rebind: at start (no wlan0 `WAIT` s after the driver loaded, dongle on the bus)
+   and in the watchdog's `lost` (wlan0 gone or a `-5`). At most one per 300 s, 3 in a row until the
+   gateway answers (which clears the count). A write that does not take (`disable` not reading 1),
+   a hub with no `disable` file, or a wlan0 still missing afterwards escalates as before. A dongle that
+   never enumerated at all (no Broadcom device on the bus) is only logged: nothing says which port it is on.
+   Log lines: `port cycle: USB 1-1.4 (0a5c:bd1e), power off 4 s (why)`, `port cycle: wlan0 back, joining`.
+   Tests: `fpga/tests/test_s99wifi_port.py`.
    `fpga/tests/test_s99wifi.py` and `test_s99wifi_usb.py` run it against stubs. It ships in the
    rootfs's appended archive (`fpga/glass/boot/wifi/mk_wifi_rootfs.sh`), with the overlay's S99glass.
    **glass's log in syslog** (14 Nov): S99glass pipes glass's stderr through `logger -s -t glass`,

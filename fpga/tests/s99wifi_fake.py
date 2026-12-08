@@ -42,7 +42,16 @@ logger) shift 2; echo "$*" >> "$FAKE/syslog" ;;
 insmod) cat "$FAKE/sys/bus/usb/devices/1-1.1/authorized" >> "$FAKE/insmod_saw_auth" 2>/dev/null; [ -e "$FAKE/insmod_brings_wlan0" ] && mkdir -p "$FAKE/sys/class/net/wlan0" && echo 1 > "$FAKE/sys/class/net/wlan0/carrier" ;;
 rmmod) [ "$1" = brcmfmac ] && rm -rf "$FAKE/sys/class/net/wlan0" ;;
 killall) [ "$2" = glass ] && [ -e "$FAKE/rebind_brings_wlan0" ] && mkdir -p "$FAKE/sys/class/net/wlan0" && echo 1 > "$FAKE/sys/class/net/wlan0/carrier" ;;
-sleep) [ "$1" = %s ] && touch "$FAKE/run/watch.stop" ;;
+sleep) [ "$1" = %s ] && touch "$FAKE/run/watch.stop"
+    [ "$1" = 1 ] && /bin/sleep 0.02 # `bounded` polls with sleep 1: give its background write a real moment
+    # a hub port written 1 then 0 (kwifi_port): with port_brings_wlan0 the dongle probes again, wlan0 is back
+    for f in "$FAKE"/sys/bus/usb/devices/*/*-port*/disable; do
+        [ -f "$f" ] || continue
+        case "$(cat "$f")" in
+        1) touch "$FAKE/port_was_off" ;;
+        0) [ -e "$FAKE/port_was_off" ] && [ -e "$FAKE/port_brings_wlan0" ] && mkdir -p "$FAKE/sys/class/net/wlan0" && echo 1 > "$FAKE/sys/class/net/wlan0/carrier" ;;
+        esac
+    done ;;
 esac
 exit 0
 """ % TICK
@@ -56,6 +65,15 @@ def _usb_device(root: Path, name: str, vendor: str, product: str) -> None:
     (dev / "idVendor").write_text(f"{vendor}\n")
     (dev / "idProduct").write_text(f"{product}\n")
     (dev / "authorized").write_text("1\n")
+
+
+def add_hub_port(root: Path, dev: str, content: str = "0\n") -> Path:
+    """The hub port `dev` hangs on (1-1.1 -> 1-1:1.0/1-1-port1) with its `disable` file; returns that file."""
+    hub, port = dev.rsplit(".", 1)
+    d = root / "sys/bus/usb/devices" / f"{hub}:1.0" / f"{hub}-port{port}"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "disable").write_text(content)
+    return d / "disable"
 
 
 def make_fake(tmp_path: Path) -> Path:

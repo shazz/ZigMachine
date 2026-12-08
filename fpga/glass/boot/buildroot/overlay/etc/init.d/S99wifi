@@ -9,6 +9,8 @@
 # board (14 Nov): wlan0 gone after 3.3 h, and once joined with an address but deaf, `iw` saying
 # "Power save: on". So power save goes off after every join, and every TICK s `watch` checks:
 #   the USB controller's interrupts frozen         -> rebind the controller (kwifi_usb, R80)
+#   a Broadcom device on the bus but no wlan0     -> first its hub port powered off and on (kwifi_port:
+#      at start too, for the soft-reboot case)       sysfs `disable`), then the steps below
 #   wlan0 gone, or the driver logged a -5 (EIO)   -> re-probe: modules out, the dongle's USB
 #                                                    authorized 0/1, modules in, join again;
 #                                                    once a re-probe did not help: the rebind
@@ -75,6 +77,9 @@ join() {
 
 # reprobe, rebind, lost, check_usb, usb_rearm: the USB side, beside this script.
 . "${0%/*}/kwifi_usb"
+# port_remedy: the dongle's hub port powered off and on, the first remedy (after a SOFT reboot the
+# dongle does not come back, and only a power cut does it), beside this script.
+. "${0%/*}/kwifi_port"
 # check_link, scan_ok: the cfg80211 link check (R95), beside this script.
 . "${0%/*}/kwifi_link"
 
@@ -123,7 +128,7 @@ check_gateway() {
 
 # One look (`watch` calls it every TICK s). State in $RUN: miss (silent ticks), eio (the -5 count
 # last seen, seeded at start), reprobe.at (the last re-probe's uptime), tick.at (the last look);
-# kwifi_usb's: irq, pinged, frozen, reprobed, rebind.at, rebinds, gaveup.
+# kwifi_usb's: irq, pinged, frozen, reprobed, rebind.at, rebinds, gaveup; kwifi_port's: port.at, portcycles.
 tick() {
     [ -f "$CONF" ] || return 0 # forgotten from the OSD: nothing to keep up
     # An OSD join owns wpa_supplicant for ~30 s (wifi_job.zig): not this tick.
@@ -157,13 +162,16 @@ start)
     [ -f "$CONF" ] || exit 0
     mkdir -p -m 0700 $RUN
     # An image without the driver built in: load the modules shipped in /usr/lib/kwifi.
+    rm -f $RUN/watch.stop $RUN/irq $RUN/pinged $RUN/frozen $RUN/reprobed $RUN/rebinds $RUN/gaveup $RUN/portcycles $RUN/port.at
     have_wlan || load_modules
     if wait_wlan; then
         join && echo "wifi: joining (log $RUN/wpa.log)"
+    elif dongle_on_bus && port_remedy "no wlan0 $WAIT s after start"; then
+        echo "wifi: joining after a USB port power cycle (log $RUN/wpa.log)"
     else
+        dongle_on_bus || log "no Broadcom device on the USB bus at start: no port to power cycle (the dongle did not enumerate)"
         echo "wifi: $CONF is there but no wlan0 (no supported dongle yet; the watchdog re-probes)" >&2
     fi
-    rm -f $RUN/watch.stop $RUN/irq $RUN/pinged $RUN/frozen $RUN/reprobed $RUN/rebinds $RUN/gaveup
     touch $RUN/tick.at
     eio_count > $RUN/eio # a -5 from before the watch (a probe that then came up) is not news
     "$0" watch </dev/null >/dev/null 2>&1 &
